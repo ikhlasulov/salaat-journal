@@ -94,7 +94,7 @@ Download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.1-win32\
+SalaatJournal-1.0.2-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE

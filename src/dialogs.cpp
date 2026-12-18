@@ -21,7 +21,7 @@
 
 namespace {
 
-const wchar_t *const kAppVersion = L"1.0.1";
+const wchar_t *const kAppVersion = L"1.0.2";
 
 std::vector<std::wstring> methodNames() {
     return {
@@ -307,10 +307,8 @@ void localizeJournalPage(HWND page) {
                 tr(L"Напоминать о долге када (дней, 0 — выкл.):",
                    L"Qada debt reminder (days, 0 = off):"));
     setItemText(page, IDC_JOURNAL_HINT,
-                tr(L"Задержка 0 мин — напомнить сразу при начале; повтор 0 мин "
-                   L"или 0 раз отключает повторы.",
-                   L"A delay of 0 min notifies immediately; repeat 0 min or "
-                   L"0 times disables repeats."));
+                tr(L"Задержка 0 мин — сразу; повтор 0 мин или 0 раз — без повторов.",
+                   L"0 min delay = immediately; 0 min or 0 repeats = no repeats."));
     setItemText(page, IDC_JOURNAL_STORAGE_GROUP,
                 tr(L"Хранение", L"Storage"));
     setItemText(page, IDC_HISTORY_DAYS_LABEL,
