@@ -91,7 +91,7 @@ journal (`tracker.json`, version 1).
 
 ### Installer
 
-Download `SalaatJournal-1.0.2-setup.exe` from
+Download `SalaatJournal-1.0.3-setup.exe` from
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) and run it.
 The standard wizard installs the application for all users:
 
@@ -110,7 +110,7 @@ Alternatively, download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.2-win32\
+SalaatJournal-1.0.3-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -155,7 +155,7 @@ from `installer/SalaatJournal.iss`:
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-It produces `dist/SalaatJournal-1.0.2-setup.exe`.
+It produces `dist/SalaatJournal-1.0.3-setup.exe`.
 
 Pass another engine path with `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`.
 `make app`, `make test-dll` and `make clean` are available as well.
@@ -169,7 +169,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Expected result: `196 passed, 0 failed`.
+Expected result: `207 passed, 0 failed`.
 
 `./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
 a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and

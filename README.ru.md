@@ -93,7 +93,7 @@ Libraries (ITL). Формат журнала совместим с журнал�
 
 ### Установщик
 
-Скачайте `SalaatJournal-1.0.2-setup.exe` в разделе
+Скачайте `SalaatJournal-1.0.3-setup.exe` в разделе
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) и запустите
 его. Стандартный мастер установит приложение для всех пользователей:
 
@@ -113,7 +113,7 @@ Libraries (ITL). Формат журнала совместим с журнал�
 в любую папку и запустите `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.2-win32\
+SalaatJournal-1.0.3-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -158,7 +158,7 @@ build/test_journal.exe   — консольные тесты ядра
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-На выходе получается `dist/SalaatJournal-1.0.2-setup.exe`.
+На выходе получается `dist/SalaatJournal-1.0.3-setup.exe`.
 
 Другой путь к движку задаётся так:
 `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`. Также доступны цели `make app`,
@@ -173,7 +173,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Ожидаемый результат: `196 passed, 0 failed`.
+Ожидаемый результат: `207 passed, 0 failed`.
 
 Скрипт `./test-wine.sh` запускает те же тесты и smoke-тест GUI с Xvfb и
 сохраняет снимок в `tests/out/app.png` (нужны `wine`, `xvfb-run`, `xdotool`

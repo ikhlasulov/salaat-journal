@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <ctime>
 #include <optional>
-#include <set>
 
 namespace {
 
@@ -227,18 +226,55 @@ bool Journal::ensureDay(const CivilDate &date, int64_t now) {
     const std::string dateKey = isoDate(date);
     auto &list = m_days[dateKey];
 
-    std::set<std::string> scheduled;
-    for (const JournalEntry &entry : list) {
-        if (!entry.qada) scheduled.insert(entry.prayer);
-    }
-
-    bool added = false;
+    bool changed = false;
     for (int index = 0; index < 6; ++index) {
         if (!tracked(index)) continue;
         const PrayerWindow &window = windows.prayers[index];
         if (!window.available) continue;
         const std::string key = prayerKey(index);
-        if (scheduled.count(key)) continue;
+
+        JournalEntry *existing = nullptr;
+        for (JournalEntry &entry : list) {
+            if (!entry.qada && entry.prayer == key) {
+                existing = &entry;
+                break;
+            }
+        }
+        if (existing) {
+            // Location, time zone, calculation method and adjustments can all
+            // change after the day was first scheduled.  Recalculate the
+            // window so the journal follows the current settings instead of
+            // keeping times computed for the previous city.
+            if (existing->start != window.start
+                || existing->notify != window.notify
+                || existing->deadline != window.deadline) {
+                existing->start = window.start;
+                existing->notify = window.notify;
+                existing->deadline = window.deadline;
+                existing->scheduled = localIso(displayEpoch(*existing));
+                existing->notified = false;
+                // Pending/missed are automatic states.  Re-evaluate them
+                // against the refreshed window; user-confirmed/skipped
+                // entries keep their status.
+                if (existing->status == "pending"
+                    || existing->status == "missed") {
+                    if (now >= existing->deadline) {
+                        if (m_settings->autoConfirm) {
+                            existing->status = "auto";
+                            existing->confirmedAt = localIso(now);
+                        } else {
+                            existing->status = "missed";
+                            existing->confirmedAt.clear();
+                        }
+                    } else {
+                        existing->status = "pending";
+                        existing->confirmedAt.clear();
+                    }
+                }
+                changed = true;
+            }
+            continue;
+        }
 
         JournalEntry entry;
         entry.id = newId();
@@ -260,11 +296,11 @@ bool Journal::ensureDay(const CivilDate &date, int64_t now) {
         }
         entry.notified = false;
         list.push_back(entry);
-        added = true;
+        changed = true;
     }
     if (list.empty()) m_days.erase(dateKey);
     if (m_lastDay.empty() || dateKey > m_lastDay) m_lastDay = dateKey;
-    return added;
+    return changed;
 }
 
 bool Journal::pruneHistoryInternal() {

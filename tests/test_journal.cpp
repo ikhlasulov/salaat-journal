@@ -296,6 +296,61 @@ void testEngine(SalaatEngine &engine) {
     CHECK(jakartaQibla > 290.0 && jakartaQibla < 300.0);
 }
 
+void testRescheduleOnLocationChange(SalaatEngine &engine) {
+    AppSettings s;
+    s.city = "Makkah";
+    s.latitude = 21.423333;
+    s.longitude = 39.823333;
+    s.timezone = 3.0;
+    s.dst = 0;
+    s.method = 6;
+    s.round = 2;
+    s.mathhab = 1;
+    s.witr = false;
+    s.notify = true;
+
+    const std::wstring tracker = tempPath(L"tracker-reschedule.json");
+    DeleteFileW(tracker.c_str());
+    int64_t now = localEpoch(s, 2026, 12, 19, 12, 30);
+    Journal journal(&s, &engine);
+    journal.setStoragePath(tracker);
+    journal.setNowProvider([&now] { return now; });
+    CHECK(journal.tick());
+
+    std::vector<JournalEntry> entries =
+        journal.entriesFor(CivilDate{2026, 12, 19});
+    const JournalEntry *fajr = findPrayer(entries, "fajr");
+    const JournalEntry *dhuhr = findPrayer(entries, "dhuhr");
+    CHECK(fajr != nullptr && dhuhr != nullptr);
+    if (!fajr || !dhuhr) return;
+    CHECK(formatTimeHM(fajr->start, s.effectiveOffset()) == L"05:30");
+    CHECK(journal.confirm(dhuhr->id));
+
+    // Choosing another city must recalculate entries already created for today
+    // instead of keeping the previous city's UTC instants.
+    s.city = "Palembang | (ID25)";
+    s.latitude = -2.9055;
+    s.longitude = 104.7612;
+    s.timezone = 7.0;
+    s.dst = 0;
+    CHECK(journal.tick());
+    entries = journal.entriesFor(CivilDate{2026, 12, 19});
+    fajr = findPrayer(entries, "fajr");
+    dhuhr = findPrayer(entries, "dhuhr");
+    CHECK(fajr != nullptr && dhuhr != nullptr);
+    if (!fajr || !dhuhr) return;
+    CHECK(formatTimeHM(fajr->start, s.effectiveOffset()) == L"04:30");
+    CHECK(formatTimeHM(dhuhr->start, s.effectiveOffset()) == L"11:57");
+    CHECK(fajr->scheduled == "2026-12-19T04:30:00");
+    CHECK(dhuhr->status == "confirmed");
+    int fajrCount = 0;
+    for (const JournalEntry &entry : entries) {
+        if (!entry.qada && entry.prayer == "fajr") ++fajrCount;
+    }
+    CHECK(fajrCount == 1);
+    DeleteFileW(tracker.c_str());
+}
+
 void testJournalHistoryAndStats(SalaatEngine &engine) {
     AppSettings s;
     s.city = "Makkah";
@@ -557,6 +612,7 @@ int main() {
         testEngine(engine);
         testLocalizationAndDelay(engine);
         testJournal(engine);
+        testRescheduleOnLocationChange(engine);
         testJournalHistoryAndStats(engine);
     }
 
