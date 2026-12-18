@@ -478,8 +478,8 @@ void MainWindow::applyLocalization() {
     setControlText(m_histPeriodLabel, tr(L"Период:", L"Period:"));
     if (m_histSearch) {
         const std::wstring cue = tr(
-            L"намаз, статус, дата, заметка…",
-            L"prayer, status, date, note…");
+            L"намаз, статус, дата…",
+            L"prayer, status, date…");
         SendMessageW(m_histSearch, EM_SETCUEBANNER, TRUE,
                      reinterpret_cast<LPARAM>(cue.c_str()));
     }
@@ -524,8 +524,8 @@ void MainWindow::applyLocalization() {
 }
 
 void MainWindow::updateMinTrackSize() {
-    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
-    m_minTrackHeight = sx(460);
+    m_minTrackWidth = std::max(sx(680), m_toolbarNaturalWidth + sx(24));
+    m_minTrackHeight = sx(380);
 }
 
 void MainWindow::createControls() {
@@ -630,8 +630,8 @@ void MainWindow::createControls() {
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_HIST_SEARCH)),
         m_instance, nullptr);
     const std::wstring searchCue = tr(
-        L"намаз, статус, дата, заметка…",
-        L"prayer, status, date, note…");
+        L"намаз, статус, дата…",
+        L"prayer, status, date…");
     SendMessageW(m_histSearch, EM_SETCUEBANNER, TRUE,
                  reinterpret_cast<LPARAM>(searchCue.c_str()));
     SendMessageW(m_histSearch, EM_LIMITTEXT, 120, 0);
@@ -881,7 +881,7 @@ void MainWindow::layout() {
     layoutSummary(RECT{cx, cy, cx + cw, cy + ch});
     updateColumnWidths();
 
-    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
+    m_minTrackWidth = std::max(sx(680), m_toolbarNaturalWidth + sx(24));
 }
 
 void MainWindow::layoutToday(const RECT &inner) {
@@ -964,9 +964,9 @@ void MainWindow::layoutHistory(const RECT &inner) {
     const int top = y + sx(6);
     const int rowH = std::max(sx(24), fontHeight + sx(10));
     const int editH = std::max(sx(22), fontHeight + sx(6));
-    const int statusW = sx(150);
-    const int periodW = sx(120);
-    const int countW = sx(130);
+    const int statusW = sx(130);
+    const int periodW = sx(110);
+    const int countW = sx(125);
     const int innerW = w - pad * 2;
     int searchW = innerW - searchLabelW - statusLabelW - periodLabelW
         - statusW - periodW - countW - gap * 5;
@@ -1005,7 +1005,7 @@ void MainWindow::layoutSummary(const RECT &inner) {
     if (w <= 0 || h <= 0) return;
 
     const int gap = sx(10);
-    const int topH = std::clamp(static_cast<int>(h * 46 / 100), sx(168),
+    const int topH = std::clamp(static_cast<int>(h * 46 / 100), sx(132),
                                 sx(226));
     const int bottomY = y + topH + gap;
     const int bottomH = std::max(sx(100), y + h - bottomY);
@@ -1043,13 +1043,13 @@ void MainWindow::updateColumnWidths() {
         ListView_SetColumnWidth(list, count - 1,
                                 std::max(sx(100), listW - total - sx(4)));
     };
-    const int todayWidths[] = {158, 62, 120, 142, 126, 200};
-    const int historyWidths[] = {148, 86, 58, 142, 122, 50, 190};
+    const int todayWidths[] = {158, 62, 120, 142, 126};
+    const int historyWidths[] = {148, 86, 58, 142, 122, 50};
     const int statsWidths[] = {230, 140, 300};
     const int debtWidths[] = {130, 100, 100, 100};
     const int summaryTodayWidths[] = {110, 70, 180};
-    applyWidths(m_listToday, todayWidths, 6);
-    applyWidths(m_listHistory, historyWidths, 7);
+    applyWidths(m_listToday, todayWidths, 5);
+    applyWidths(m_listHistory, historyWidths, 6);
     applyWidths(m_summaryStats, statsWidths, 3);
     applyWidths(m_summaryDebt, debtWidths, 4);
     applyWidths(m_summaryToday, summaryTodayWidths, 3);
@@ -1200,7 +1200,7 @@ void MainWindow::refresh(bool force) {
     }
     for (const JournalEntry &entry : rows) {
         signature += "|" + entry.id + ":" + entry.status + ":"
-            + entry.confirmedAt + ":" + entry.note + ":"
+            + entry.confirmedAt + ":"
             + std::to_string(entry.start) + ":" + std::to_string(entry.notify)
             + ":" + std::to_string(entry.deadline) + ":"
             + (entry.qada ? "q" : "-");
@@ -1235,7 +1235,6 @@ void MainWindow::refresh(bool force) {
             addListColumn(list, 4, tr(L"Отмечено", L"Marked").c_str(),
                           sc(122));
             addListColumn(list, 5, tr(L"Када", L"Qada").c_str(), sc(50));
-            addListColumn(list, 6, tr(L"Заметка", L"Note").c_str(), sc(190));
         } else {
             addListColumn(list, 0, tr(L"Молитва", L"Prayer").c_str(),
                           sc(158));
@@ -1244,7 +1243,6 @@ void MainWindow::refresh(bool force) {
             addListColumn(list, 3, tr(L"Статус", L"Status").c_str(), sc(142));
             addListColumn(list, 4, tr(L"Отмечено", L"Marked").c_str(),
                           sc(126));
-            addListColumn(list, 5, tr(L"Заметка", L"Note").c_str(), sc(200));
         }
 
         for (size_t i = 0; i < m_rows.size(); ++i) {
@@ -1272,18 +1270,16 @@ void MainWindow::refresh(bool force) {
             }
             const std::wstring status = statusForDisplay(entry);
             const std::wstring confirmed = prettyConfirmed(entry.confirmedAt);
-            const std::wstring note = wide(entry.note);
 
             if (m_tabIndex == 1) {
                 addListRow(list, static_cast<int>(i),
                            {prayer, prettyDate(entry.date), timeText, status,
                             confirmed, entry.qada ? tr(L"Да", L"Yes")
-                                                  : tr(L"Нет", L"No"),
-                            note});
+                                                  : tr(L"Нет", L"No")});
             } else {
                 addListRow(list, static_cast<int>(i),
-                           {prayer, timeText, windowTextStr, status, confirmed,
-                            note});
+                           {prayer, timeText, windowTextStr, status,
+                            confirmed});
             }
         }
         updateColumnWidths();
@@ -1431,7 +1427,33 @@ void MainWindow::updateTrayTooltip() {
 
 void MainWindow::checkReminders() {
     if (!m_settings->enabled || !m_journal) return;
+    const bool firstCheck = !m_startupReminderChecked;
+    m_startupReminderChecked = true;
     if (m_settings->notify) {
+        if (firstCheck && !m_settings->notifyOnStartup) {
+            // A prayer may already be in its window when the application
+            // starts.  The setting suppresses only that initial reminder;
+            // later windows still notify normally.
+            const int64_t now = m_journal->nowEpoch();
+            const CivilDate today =
+                todayCivil(now, m_settings->effectiveOffset());
+            std::vector<JournalEntry> candidates =
+                m_journal->yesterdayPending(today);
+            std::vector<JournalEntry> todayEntries =
+                m_journal->entriesFor(today);
+            candidates.insert(candidates.end(), todayEntries.begin(),
+                              todayEntries.end());
+            const int maxBeats =
+                m_settings->repeatLimit > 0 ? m_settings->repeatLimit : 1;
+            for (const JournalEntry &entry : candidates) {
+                if (entry.qada || !entry.pending()) continue;
+                if (now < entry.start || now >= entry.deadline) continue;
+                ReminderBeat &beat = m_reminderBeats[entry.id];
+                beat.beats = std::max(1, maxBeats);
+                beat.next = now
+                    + std::max(1, m_settings->repeatMinutes) * 60;
+            }
+        }
         const JournalEntry active = m_journal->activeReminder();
         if (!active.id.empty()) {
             ReminderBeat &beat = m_reminderBeats[active.id];

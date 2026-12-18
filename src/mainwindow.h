@@ -150,8 +150,8 @@ private:
 
     int m_dpi = 96;
     int m_tabIndex = 0;
-    int m_minTrackWidth = 840;
-    int m_minTrackHeight = 540;
+    int m_minTrackWidth = 680;
+    int m_minTrackHeight = 380;
     int m_toolbarHeight = 34;
     int m_toolbarNaturalWidth = 0;
     int m_buttonHeight = 24;
@@ -169,6 +169,7 @@ private:
     HICON m_trayIcon = nullptr;
     bool m_trayAdded = false;
     bool m_hideHintShown = false;
+    bool m_startupReminderChecked = false;
     bool m_exiting = false;
     std::wstring m_lastTrayTip;
     std::wstring m_tooltipText;

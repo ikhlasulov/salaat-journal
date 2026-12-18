@@ -25,6 +25,7 @@ struct AppSettings {
 
     bool witr = false;
     bool notify = true;
+    bool notifyOnStartup = true;
     bool autoConfirm = false;
     bool enabled = true;
     bool notifyButtons = true;
@@ -43,8 +44,8 @@ struct AppSettings {
     bool windowSaved = false;
     int windowX = 0;
     int windowY = 0;
-    int windowW = 920;
-    int windowH = 520;
+    int windowW = 720;
+    int windowH = 440;
     bool windowMaximized = false;
     int activeTab = 0;
 

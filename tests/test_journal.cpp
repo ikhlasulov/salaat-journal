@@ -108,6 +108,7 @@ void testSettingsRoundTrip() {
     s.historyDays = 90;
     s.qadaReminder = 7;
     s.notifyDelayMinutes = 7;
+    s.notifyOnStartup = false;
     s.autostart = true;
     s.startMinimized = true;
     s.language = "en";
@@ -128,6 +129,7 @@ void testSettingsRoundTrip() {
     CHECK(loaded.historyDays == 90);
     CHECK(loaded.qadaReminder == 7);
     CHECK(loaded.notifyDelayMinutes == 7);
+    CHECK(loaded.notifyOnStartup == false);
     CHECK(loaded.autostart == true);
     CHECK(loaded.startMinimized == true);
     CHECK(loaded.language == "en");
@@ -166,7 +168,7 @@ void testSettingsWindowState() {
     AppSettings clamped;
     CHECK(clamped.load(clampPath));
     CHECK(clamped.activeTab == 2);
-    CHECK(clamped.windowW >= 720 && clamped.windowH >= 500);
+    CHECK(clamped.windowW >= 680 && clamped.windowH >= 380);
     DeleteFileW(clampPath.c_str());
 }
 
@@ -521,7 +523,8 @@ void testJournal(SalaatEngine &engine) {
     CHECK(readFileUtf8(csv, csvText));
     CHECK(csvText.rfind("\xEF\xBB\xBF", 0) == 0);
     CHECK(csvText.find("Date,Prayer,Status") != std::string::npos);
-    CHECK(csvText.find("восполнен") != std::string::npos);
+    CHECK(csvText.find("Note") == std::string::npos);
+    CHECK(csvText.find("\"2026-12-15\",\"Фаджр\"") != std::string::npos);
 
     // Validate on-disk Namaz-compatible schema.
     std::string trackerText;

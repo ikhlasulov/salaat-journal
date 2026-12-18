@@ -27,6 +27,7 @@ Json settingsToJson(const AppSettings &s) {
     root.set("maghrib_minutes", s.maghribMinutes);
     root.set("witr", s.witr);
     root.set("notify", s.notify);
+    root.set("notify_on_startup", s.notifyOnStartup);
     root.set("auto_confirm", s.autoConfirm);
     root.set("enabled", s.enabled);
     root.set("notify_buttons", s.notifyButtons);
@@ -42,6 +43,7 @@ Json settingsToJson(const AppSettings &s) {
     root.set("start_minimized", s.startMinimized);
     root.set("active_tab", s.activeTab);
     root.set("language", s.language);
+    root.set("layout_version", 2);
     if (s.windowSaved) {
         root.set("window_x", s.windowX);
         root.set("window_y", s.windowY);
@@ -90,6 +92,8 @@ void settingsFromJson(const Json &root, AppSettings &s) {
 
     if (root.get("witr").isBool()) s.witr = root.get("witr").asBool();
     if (root.get("notify").isBool()) s.notify = root.get("notify").asBool();
+    if (root.get("notify_on_startup").isBool())
+        s.notifyOnStartup = root.get("notify_on_startup").asBool();
     if (root.get("auto_confirm").isBool())
         s.autoConfirm = root.get("auto_confirm").asBool();
     if (root.get("enabled").isBool())
@@ -139,11 +143,21 @@ void settingsFromJson(const Json &root, AppSettings &s) {
         s.windowSaved = true;
         s.windowX = root.get("window_x").asInt();
         s.windowY = root.get("window_y").asInt();
-        s.windowW = std::max(720, root.get("window_w").asInt());
-        s.windowH = std::max(500, root.get("window_h").asInt());
+        s.windowW = std::max(680, root.get("window_w").asInt());
+        s.windowH = std::max(380, root.get("window_h").asInt());
         if (root.get("window_maximized").isBool()) {
             s.windowMaximized = root.get("window_maximized").asBool();
         }
+    }
+
+    const Json &layout = root.get("layout_version");
+    if (!layout.isNumber() || layout.asInt() < 2) {
+        // Layout v2 (1.0.4) uses a narrower, more compact main window.
+        // Reset the saved geometry once so upgraded installations pick it up.
+        s.windowSaved = false;
+        s.windowMaximized = false;
+        s.windowW = 720;
+        s.windowH = 440;
     }
 
     s.latitude = std::clamp(s.latitude, -90.0, 90.0);

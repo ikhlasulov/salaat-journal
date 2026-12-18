@@ -50,18 +50,19 @@ journal (`tracker.json`, version 1).
 - **Qada debt**: initial debt, missed prayers, made-up prayer entries and
   moving old missed prayers to the initial debt when old records are deleted.
 - **History**: retention for all time or a configured number of days, search
-  by prayer, status, date or note, manual editing of status and note, deleting
-  a single entry and deleting records older than the retention period.
+  by prayer, status or date, manual editing of status, deleting a single
+  entry and deleting records older than the retention period.
 - **Summary**: overall statistics, qada debt by prayer and today's status.
 - **Notifications**: tray notifications when a prayer window opens, with a
   configurable delay after the prayer time begins, repeat interval and repeat
-  limit; optional automatic completion at the end of the window; optional
-  qada debt reminder.
+  limit; optional reminder at startup for a prayer already in its window
+  (can be disabled in Settings); optional automatic completion at the end of
+  the window; optional qada debt reminder.
 - **Startup and tray**: optional launch at Windows sign-in (current-user
   `Run` registry key), optional start minimized to the notification area,
   minimize to tray on close, exit from the tray menu or `Journal → Exit`.
 - **CSV export**: UTF-8 with BOM, opens in Excel; localized prayer and status
-  names.
+  names (date, prayer, status, scheduled time, confirmation time, qada flag).
 - **Localisation**: English and Russian, switched in Settings without
   restarting the application.
 - **Calculation settings**: city picker with an embedded city database,
@@ -75,6 +76,8 @@ journal (`tracker.json`, version 1).
   used; there is no custom drawing or custom icon set (see `IMPORTANT.md`).
   The application icon is built from `src/assets/app-icon.png` into
   `src/assets/app.ico`.
+- **Compact window**: the main window defaults to a narrow 720×440 layout
+  sized for its columns, without a note column or unused space.
 - **Privacy**: no telemetry, no account and no network access.
 
 <p align="center">
@@ -91,7 +94,7 @@ journal (`tracker.json`, version 1).
 
 ### Installer
 
-Download `SalaatJournal-1.0.3-setup.exe` from
+Download `SalaatJournal-1.0.4-setup.exe` from
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) and run it.
 The standard wizard installs the application for all users:
 
@@ -110,7 +113,7 @@ Alternatively, download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.3-win32\
+SalaatJournal-1.0.4-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -155,7 +158,7 @@ from `installer/SalaatJournal.iss`:
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-It produces `dist/SalaatJournal-1.0.3-setup.exe`.
+It produces `dist/SalaatJournal-1.0.4-setup.exe`.
 
 Pass another engine path with `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`.
 `make app`, `make test-dll` and `make clean` are available as well.
@@ -169,7 +172,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Expected result: `207 passed, 0 failed`.
+Expected result: `209 passed, 0 failed`.
 
 `./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
 a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and

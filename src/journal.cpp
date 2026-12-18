@@ -711,7 +711,7 @@ int64_t Journal::qadaDebt(int index) const {
 
 bool Journal::exportCsv(const std::wstring &path) const {
     std::string out = "\xEF\xBB\xBF";
-    out += "Date,Prayer,Status,Scheduled,Confirmed at,Qada,Note\r\n";
+    out += "Date,Prayer,Status,Scheduled,Confirmed at,Qada\r\n";
     const double offset = m_settings->effectiveOffset();
     for (const JournalEntry &entry : allEntries()) {
         const int index = prayerIndex(entry.prayer);
@@ -729,8 +729,6 @@ bool Journal::exportCsv(const std::wstring &path) const {
         out += csvQuote(entry.confirmedAt);
         out += ",";
         out += entry.qada ? "1" : "0";
-        out += ",";
-        out += csvQuote(entry.note);
         out += "\r\n";
     }
     return writeFileAtomicUtf8(path, out);

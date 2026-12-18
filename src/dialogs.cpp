@@ -21,7 +21,7 @@
 
 namespace {
 
-const wchar_t *const kAppVersion = L"1.0.3";
+const wchar_t *const kAppVersion = L"1.0.4";
 
 std::vector<std::wstring> methodNames() {
     return {
@@ -292,6 +292,9 @@ void localizeJournalPage(HWND page) {
     setItemText(page, IDC_START_MINIMIZED,
                 tr(L"Запускать свёрнутым в область уведомлений",
                    L"Start minimized to the notification area"));
+    setItemText(page, IDC_STARTUP_NOTIFY,
+                tr(L"Показывать напоминание о молитве при запуске",
+                   L"Show prayer reminder at startup"));
     setItemText(page, IDC_CLOSE_TRAY,
                 tr(L"Сворачивать в область уведомлений по кнопке закрытия",
                    L"Minimize to the notification area when closed"));
@@ -399,6 +402,7 @@ void loadJournalPage(SettingsState *st, HWND page) {
     setChecked(page, IDC_CLOSE_TRAY, s.closeToTray);
     setChecked(page, IDC_AUTOSTART, s.autostart);
     setChecked(page, IDC_START_MINIMIZED, s.startMinimized);
+    setChecked(page, IDC_STARTUP_NOTIFY, s.notifyOnStartup);
     setItemText(page, IDC_NOTIFY_DELAY, std::to_wstring(s.notifyDelayMinutes));
     setItemText(page, IDC_REPEAT_MIN, std::to_wstring(s.repeatMinutes));
     setItemText(page, IDC_REPEAT_LIMIT, std::to_wstring(s.repeatLimit));
@@ -579,6 +583,7 @@ bool collectJournal(SettingsState *st, HWND page) {
     st->draft.closeToTray = checked(page, IDC_CLOSE_TRAY);
     st->draft.autostart = checked(page, IDC_AUTOSTART);
     st->draft.startMinimized = checked(page, IDC_START_MINIMIZED);
+    st->draft.notifyOnStartup = checked(page, IDC_STARTUP_NOTIFY);
     st->draft.notifyDelayMinutes = delay;
     st->draft.repeatMinutes = repeatMin;
     st->draft.repeatLimit = repeatLimit;
@@ -1151,8 +1156,6 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
         setItemText(dlg, IDC_QADA_DATE_LABEL, tr(L"Дата:", L"Date:"));
         setItemText(dlg, IDC_QADA_COUNT_LABEL,
                     tr(L"Количество:", L"Count:"));
-        setItemText(dlg, IDC_QADA_NOTE_LABEL,
-                    tr(L"Заметка:", L"Note:"));
         setItemText(dlg, IDOK, tr(L"Восполнить", L"Add"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
         for (int i = 0; i < 6; ++i) {
@@ -1213,8 +1216,7 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
                     MB_OK | MB_ICONWARNING);
                 return TRUE;
             }
-            std::string note = utf8(itemText(dlg, IDC_QADA_NOTE));
-            if (!st->host->journal->addQada(prayerKey(prayer), date, note,
+            if (!st->host->journal->addQada(prayerKey(prayer), date, "",
                                             count)) {
                 MessageBoxW(
                     dlg,
@@ -1262,7 +1264,6 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
         setItemText(dlg, IDC_EDIT_CONFIRMED_LABEL,
                     tr(L"Отмечено:", L"Marked at:"));
         setItemText(dlg, IDC_EDIT_STATUS_LABEL, tr(L"Статус:", L"Status:"));
-        setItemText(dlg, IDC_EDIT_NOTE_LABEL, tr(L"Заметка:", L"Note:"));
         setItemText(dlg, IDOK, tr(L"ОК", L"OK"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
         JournalEntry entry = st->host->journal->entry(st->entryId);
@@ -1286,7 +1287,6 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
             if (entry.status == statuses[i]) selected = i;
         }
         selectCombo(dlg, IDC_EDIT_STATUS, selected);
-        SetDlgItemTextW(dlg, IDC_EDIT_NOTE, wide(entry.note).c_str());
 
         std::wstring scheduled = L"—";
         if (entry.start > 0) {
@@ -1315,7 +1315,6 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
                 return TRUE;
             }
             updated.status = statuses[status];
-            updated.note = utf8(itemText(dlg, IDC_EDIT_NOTE));
             if (st->host->journal->updateEntry(updated)) {
                 EndDialog(dlg, IDOK);
             } else {
