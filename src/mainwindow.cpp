@@ -178,6 +178,30 @@ void addListRow(HWND list, int row, const std::vector<std::wstring> &values) {
     }
 }
 
+LRESULT CALLBACK pagePanelProc(HWND hwnd, UINT message, WPARAM wParam,
+                               LPARAM lParam) {
+    switch (message) {
+    case WM_ERASEBKGND: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+        return 1;
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    default:
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+}
+
 void clearList(HWND list) {
     if (!list) return;
     ListView_DeleteAllItems(list);
@@ -246,6 +270,15 @@ bool MainWindow::create(int showCommand) {
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
     }
+
+    WNDCLASSEXW panelClass{};
+    panelClass.cbSize = sizeof(panelClass);
+    panelClass.style = CS_HREDRAW | CS_VREDRAW;
+    panelClass.lpfnWndProc = &pagePanelProc;
+    panelClass.hInstance = m_instance;
+    panelClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    panelClass.lpszClassName = L"SalaatJournalPagePanel";
+    RegisterClassExW(&panelClass);
 
     HMENU menu = buildMenu();
 
@@ -581,6 +614,12 @@ void MainWindow::createControls() {
     }
     TabCtrl_SetCurSel(m_tab, m_tabIndex);
 
+    // Opaque page background between the tab control and page controls.
+    m_pagePanel = CreateWindowExW(
+        0, L"SalaatJournalPagePanel", L"",
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+        0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
+
     // Today page ------------------------------------------------------------
     auto createStatic = [this](const wchar_t *text, DWORD style) {
         return CreateWindowExW(
@@ -712,8 +751,16 @@ void MainWindow::createControls() {
         }
     }
     if (m_tab) {
-        SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // Top to bottom: page controls, opaque page panel, tab control.
+        if (m_pagePanel) {
+            SetWindowPos(m_pagePanel, HWND_BOTTOM, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetWindowPos(m_tab, m_pagePanel, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        } else {
+            SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
 }
 
@@ -879,6 +926,10 @@ void MainWindow::layout() {
         std::max(sx(50), static_cast<int>(content.right - content.left));
     const int ch =
         std::max(sx(50), static_cast<int>(content.bottom - content.top));
+
+    if (m_pagePanel) {
+        MoveWindow(m_pagePanel, cx, cy, cw, ch, TRUE);
+    }
 
     layoutToday(RECT{cx, cy, cx + cw, cy + ch});
     layoutHistory(RECT{cx, cy, cx + cw, cy + ch});

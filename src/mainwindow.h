@@ -116,6 +116,7 @@ private:
     HWND m_toolbarSeparator = nullptr;
     HWND m_toolbarDivider = nullptr;
     HWND m_tab = nullptr;
+    HWND m_pagePanel = nullptr;
     HWND m_status = nullptr;
 
     // Today page.
