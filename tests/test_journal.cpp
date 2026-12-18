@@ -168,7 +168,8 @@ void testSettingsWindowState() {
     AppSettings clamped;
     CHECK(clamped.load(clampPath));
     CHECK(clamped.activeTab == 2);
-    CHECK(clamped.windowW >= 680 && clamped.windowH >= 380);
+    CHECK(clamped.windowW == 920 && clamped.windowH == 520);
+    CHECK(clamped.windowSaved == false);
     DeleteFileW(clampPath.c_str());
 }
 

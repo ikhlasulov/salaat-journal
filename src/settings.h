@@ -44,8 +44,8 @@ struct AppSettings {
     bool windowSaved = false;
     int windowX = 0;
     int windowY = 0;
-    int windowW = 720;
-    int windowH = 440;
+    int windowW = 920;
+    int windowH = 520;
     bool windowMaximized = false;
     int activeTab = 0;
 

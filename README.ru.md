@@ -78,9 +78,10 @@ Libraries (ITL). Формат журнала совместим с журнал�
   системные цвета, системный шрифт и системная тема, без собственной
   отрисовки и самодельных наборов иконок (см. `IMPORTANT.md`). Значок
   приложения собирается из `src/assets/app-icon.png` в `src/assets/app.ico`.
-- **Компактное окно**: главное окно по умолчанию имеет размер 720×440,
-  подогнанный под колонки списка, без колонки заметок и лишнего пустого
-  места.
+- **Макет и перерисовка**: главное окно по умолчанию имеет размер 920×520,
+  чтобы все таблицы сводки помещались целиком; при изменении размера и
+  переключении вкладок фон страницы и все элементы перерисовываются без
+  шлейфов и задвоенных фрагментов.
 - **Конфиденциальность**: без телеметрии, учётных записей и доступа в сеть.
 
 <p align="center">
@@ -97,7 +98,7 @@ Libraries (ITL). Формат журнала совместим с журнал�
 
 ### Установщик
 
-Скачайте `SalaatJournal-1.0.4-setup.exe` в разделе
+Скачайте `SalaatJournal-1.0.5-setup.exe` в разделе
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) и запустите
 его. Стандартный мастер установит приложение для всех пользователей:
 
@@ -117,7 +118,7 @@ Libraries (ITL). Формат журнала совместим с журнал�
 в любую папку и запустите `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.4-win32\
+SalaatJournal-1.0.5-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -162,7 +163,7 @@ build/test_journal.exe   — консольные тесты ядра
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-На выходе получается `dist/SalaatJournal-1.0.4-setup.exe`.
+На выходе получается `dist/SalaatJournal-1.0.5-setup.exe`.
 
 Другой путь к движку задаётся так:
 `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`. Также доступны цели `make app`,
@@ -177,7 +178,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Ожидаемый результат: `209 passed, 0 failed`.
+Ожидаемый результат: `210 passed, 0 failed`.
 
 Скрипт `./test-wine.sh` запускает те же тесты и smoke-тест GUI с Xvfb и
 сохраняет снимок в `tests/out/app.png` (нужны `wine`, `xvfb-run`, `xdotool`

@@ -382,6 +382,10 @@ void MainWindow::onSize(int width, int height) {
     (void)height;
     layout();
     updateStatusBar();
+    // Repaint the whole page area and all controls, otherwise sibling
+    // controls moved by layout() can leave stale pixels behind.
+    RedrawWindow(m_hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 HMENU MainWindow::buildMenu() const {
@@ -524,8 +528,8 @@ void MainWindow::applyLocalization() {
 }
 
 void MainWindow::updateMinTrackSize() {
-    m_minTrackWidth = std::max(sx(680), m_toolbarNaturalWidth + sx(24));
-    m_minTrackHeight = sx(380);
+    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
+    m_minTrackHeight = sx(460);
 }
 
 void MainWindow::createControls() {
@@ -881,7 +885,7 @@ void MainWindow::layout() {
     layoutSummary(RECT{cx, cy, cx + cw, cy + ch});
     updateColumnWidths();
 
-    m_minTrackWidth = std::max(sx(680), m_toolbarNaturalWidth + sx(24));
+    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
 }
 
 void MainWindow::layoutToday(const RECT &inner) {
@@ -964,9 +968,9 @@ void MainWindow::layoutHistory(const RECT &inner) {
     const int top = y + sx(6);
     const int rowH = std::max(sx(24), fontHeight + sx(10));
     const int editH = std::max(sx(22), fontHeight + sx(6));
-    const int statusW = sx(130);
-    const int periodW = sx(110);
-    const int countW = sx(125);
+    const int statusW = sx(150);
+    const int periodW = sx(120);
+    const int countW = sx(130);
     const int innerW = w - pad * 2;
     int searchW = innerW - searchLabelW - statusLabelW - periodLabelW
         - statusW - periodW - countW - gap * 5;
@@ -1005,7 +1009,7 @@ void MainWindow::layoutSummary(const RECT &inner) {
     if (w <= 0 || h <= 0) return;
 
     const int gap = sx(10);
-    const int topH = std::clamp(static_cast<int>(h * 46 / 100), sx(132),
+    const int topH = std::clamp(static_cast<int>(h * 46 / 100), sx(168),
                                 sx(226));
     const int bottomY = y + topH + gap;
     const int bottomH = std::max(sx(100), y + h - bottomY);
@@ -1061,6 +1065,8 @@ void MainWindow::showTab(int index, bool focusTab) {
     const bool changed = index != m_tabIndex;
     m_tabIndex = index;
     updateTabVisibility();
+    RedrawWindow(m_hwnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     if (changed) refresh(true);
     if (focusTab) {
         if (m_tabIndex == 1 && m_histSearch) {
@@ -2172,6 +2178,8 @@ LRESULT MainWindow::handleNotify(LPARAM lParam) {
         if (index >= 0 && index != m_tabIndex) {
             m_tabIndex = std::clamp(index, 0, 2);
             updateTabVisibility();
+            RedrawWindow(m_hwnd, nullptr, nullptr,
+                         RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
             refresh(true);
         }
     } else if (header->hwndFrom == m_listToday
@@ -2216,12 +2224,12 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         // Labels and group boxes on the tab pages sit on the white tab body;
         // everything else uses the system dialog face colour.
         const bool onPage = control == m_todayPrimary
-            || control == m_todaySecondary || control == m_todayDate
-            || control == m_todayHijri || control == m_todayLocation
-            || control == m_histSearchLabel || control == m_histStatusLabel
-            || control == m_histPeriodLabel || control == m_histCount
-            || control == m_summaryStatsGroup || control == m_summaryDebtGroup
-            || control == m_summaryTodayGroup;
+            || control == m_todaySecondary
+            || control == m_todayDate || control == m_todayHijri
+            || control == m_todayLocation || control == m_histSearchLabel
+            || control == m_histStatusLabel || control == m_histPeriodLabel
+            || control == m_histCount || control == m_summaryStatsGroup
+            || control == m_summaryDebtGroup || control == m_summaryTodayGroup;
         const int background = onPage ? COLOR_WINDOW : COLOR_BTNFACE;
         SetBkColor(dc, GetSysColor(background));
         SetTextColor(dc, GetSysColor(

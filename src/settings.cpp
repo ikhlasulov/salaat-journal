@@ -43,7 +43,7 @@ Json settingsToJson(const AppSettings &s) {
     root.set("start_minimized", s.startMinimized);
     root.set("active_tab", s.activeTab);
     root.set("language", s.language);
-    root.set("layout_version", 2);
+    root.set("layout_version", 3);
     if (s.windowSaved) {
         root.set("window_x", s.windowX);
         root.set("window_y", s.windowY);
@@ -143,21 +143,21 @@ void settingsFromJson(const Json &root, AppSettings &s) {
         s.windowSaved = true;
         s.windowX = root.get("window_x").asInt();
         s.windowY = root.get("window_y").asInt();
-        s.windowW = std::max(680, root.get("window_w").asInt());
-        s.windowH = std::max(380, root.get("window_h").asInt());
+        s.windowW = std::max(720, root.get("window_w").asInt());
+        s.windowH = std::max(500, root.get("window_h").asInt());
         if (root.get("window_maximized").isBool()) {
             s.windowMaximized = root.get("window_maximized").asBool();
         }
     }
 
     const Json &layout = root.get("layout_version");
-    if (!layout.isNumber() || layout.asInt() < 2) {
-        // Layout v2 (1.0.4) uses a narrower, more compact main window.
-        // Reset the saved geometry once so upgraded installations pick it up.
+    if (!layout.isNumber() || layout.asInt() < 3) {
+        // Layout v3 (1.0.5) restores the standard window size so all
+        // Summary tables fit, and fixes page background repainting.
         s.windowSaved = false;
         s.windowMaximized = false;
-        s.windowW = 720;
-        s.windowH = 440;
+        s.windowW = 920;
+        s.windowH = 520;
     }
 
     s.latitude = std::clamp(s.latitude, -90.0, 90.0);

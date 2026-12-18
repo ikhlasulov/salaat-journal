@@ -150,8 +150,8 @@ private:
 
     int m_dpi = 96;
     int m_tabIndex = 0;
-    int m_minTrackWidth = 680;
-    int m_minTrackHeight = 380;
+    int m_minTrackWidth = 760;
+    int m_minTrackHeight = 460;
     int m_toolbarHeight = 34;
     int m_toolbarNaturalWidth = 0;
     int m_buttonHeight = 24;
