@@ -1,0 +1,12 @@
+build/
+dist/
+*.o
+*.exe
+*.dll
+*.res
+*.tmp
+wine-prefix/
+test-data/
+
+__pycache__/
+tests/out/
