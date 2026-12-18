@@ -89,7 +89,23 @@ journal (`tracker.json`, version 1).
 
 ## Installation
 
-Download the latest archive from
+### Installer
+
+Download `SalaatJournal-1.0.2-setup.exe` from
+[Releases](https://github.com/ikhlasulov/salaat-journal/releases) and run it.
+The standard wizard installs the application for all users:
+
+- on 64-bit Windows — to `C:\Program Files (x86)\Salaat Journal`;
+- on 32-bit Windows — to `C:\Program Files\Salaat Journal`.
+
+The installation folder contains only `SalaatJournal.exe`, `SalaatTime.dll`
+and the standard uninstaller (`unins000.exe` / `unins000.dat`). A Start Menu
+shortcut is created; a desktop shortcut is optional. The installer can be
+removed later from «Add or Remove Programs» / «Programs and Features».
+
+### Portable archive
+
+Alternatively, download the latest archive from
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases), extract it
 to any folder and run `SalaatJournal.exe`:
 
@@ -131,6 +147,15 @@ dist/SalaatJournal.exe   — 32-bit GUI application
 dist/SalaatTime.dll      — prayer-time engine beside the application
 build/test_journal.exe   — core test runner
 ```
+
+The installer is built with Inno Setup 5.5.9 Unicode (Windows XP+ compatible)
+from `installer/SalaatJournal.iss`:
+
+```text
+ISCC.exe installer\SalaatJournal.iss
+```
+
+It produces `dist/SalaatJournal-1.0.2-setup.exe`.
 
 Pass another engine path with `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`.
 `make app`, `make test-dll` and `make clean` are available as well.
@@ -208,6 +233,8 @@ src/
 tests/
   test_journal.cpp   core and engine tests
   Containerfile.wine Wine test container definition
+installer/
+  SalaatJournal.iss  Inno Setup script for the Windows installer
 README/              logo and interface screenshots
 tools/
   gen_app_ico.py     builds src/assets/app.ico from app-icon.png

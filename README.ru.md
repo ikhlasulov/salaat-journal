@@ -91,7 +91,24 @@ Libraries (ITL). Формат журнала совместим с журнал�
 
 ## Установка
 
-Скачайте последний архив в разделе
+### Установщик
+
+Скачайте `SalaatJournal-1.0.2-setup.exe` в разделе
+[Releases](https://github.com/ikhlasulov/salaat-journal/releases) и запустите
+его. Стандартный мастер установит приложение для всех пользователей:
+
+- на 64-битной Windows — в `C:\Program Files (x86)\Salaat Journal`;
+- на 32-битной Windows — в `C:\Program Files\Salaat Journal`.
+
+В папке установки находятся только `SalaatJournal.exe`, `SalaatTime.dll` и
+стандартный деинсталлятор (`unins000.exe` / `unins000.dat`). Создаётся ярлык
+в меню «Пуск»; ярлык на рабочем столе можно включить дополнительно. Удалить
+программу можно через «Установка и удаление программ» / «Программы и
+компоненты».
+
+### Переносимый архив
+
+Либо скачайте последний архив в разделе
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases), распакуйте
 в любую папку и запустите `SalaatJournal.exe`:
 
@@ -133,6 +150,15 @@ dist/SalaatJournal.exe   — 32-битное GUI-приложение
 dist/SalaatTime.dll      — движок расчёта времени рядом с приложением
 build/test_journal.exe   — консольные тесты ядра
 ```
+
+Установщик собирается в Inno Setup 5.5.9 Unicode (совместим с Windows XP+)
+из `installer/SalaatJournal.iss`:
+
+```text
+ISCC.exe installer\SalaatJournal.iss
+```
+
+На выходе получается `dist/SalaatJournal-1.0.2-setup.exe`.
 
 Другой путь к движку задаётся так:
 `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`. Также доступны цели `make app`,
@@ -211,6 +237,8 @@ src/
 tests/
   test_journal.cpp   тесты ядра и движка
   Containerfile.wine описание контейнера для тестов под Wine
+installer/
+  SalaatJournal.iss  скрипт установщика Inno Setup
 README/              логотип и снимки интерфейса
 tools/
   gen_app_ico.py     собирает src/assets/app.ico из app-icon.png
