@@ -23,17 +23,17 @@ BEGIN
     VK_DELETE, IDM_DELETE, VIRTKEY
 END
 
-IDD_SETTINGS DIALOGEX 0, 0, 344, 246
+IDD_SETTINGS DIALOGEX 0, 0, 344, 286
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Параметры Salaat Journal"
 FONT 9, "Segoe UI"
 BEGIN
-    CONTROL "", IDC_SETTABS, "SysTabControl32", WS_TABSTOP, 7, 7, 330, 214
-    LTEXT "Язык:", IDC_SET_LANGUAGE_LABEL, 8, 227, 48, 9
-    COMBOBOX IDC_LANGUAGE, 60, 225, 90, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "По умолчанию", IDC_SET_DEFAULTS, 156, 225, 68, 14
-    DEFPUSHBUTTON "ОК", IDOK, 231, 225, 50, 14
-    PUSHBUTTON "Отмена", IDCANCEL, 285, 225, 50, 14
+    CONTROL "", IDC_SETTABS, "SysTabControl32", WS_TABSTOP, 7, 7, 330, 254
+    LTEXT "Язык:", IDC_SET_LANGUAGE_LABEL, 8, 267, 48, 9
+    COMBOBOX IDC_LANGUAGE, 60, 265, 90, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "По умолчанию", IDC_SET_DEFAULTS, 156, 265, 68, 14
+    DEFPUSHBUTTON "ОК", IDOK, 231, 265, 50, 14
+    PUSHBUTTON "Отмена", IDCANCEL, 285, 265, 50, 14
 END
 
 IDD_SETTINGS_LOCATION DIALOGEX 0, 0, 322, 200
@@ -81,7 +81,7 @@ BEGIN
     LTEXT "Используется методами «ближайшая широта» и аналогичными (обычно 48.5).", IDC_CALC_NEAREST_HINT, 12, 154, 294, 10
 END
 
-IDD_SETTINGS_JOURNAL DIALOGEX 0, 0, 322, 200
+IDD_SETTINGS_JOURNAL DIALOGEX 0, 0, 322, 240
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 FONT 9, "Segoe UI"
 BEGIN
@@ -89,20 +89,23 @@ BEGIN
     CONTROL "Отслеживать Витр (последняя треть ночи)", IDC_WITR, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 23, 300, 11
     CONTROL "Напоминать о наступлении молитвы", IDC_NOTIFY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 38, 300, 11
     CONTROL "Автоматически отмечать выполненной в конце окна", IDC_AUTO, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 53, 300, 11
-    CONTROL "Сворачивать в область уведомлений по кнопке закрытия", IDC_CLOSE_TRAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 68, 300, 11
-    CONTROL "Напоминания", IDC_JOURNAL_REMINDERS_GROUP, "Button", BS_GROUPBOX, 6, 84, 308, 78
-    LTEXT "Задержка напоминания, мин:", IDC_NOTIFY_DELAY_LABEL, 12, 99, 240, 9
-    EDITTEXT IDC_NOTIFY_DELAY, 264, 97, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT "Интервал повтора, мин:", IDC_REPEAT_LABEL, 12, 115, 178, 9
-    EDITTEXT IDC_REPEAT_MIN, 192, 113, 36, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT "Раз:", IDC_REPEAT_LIMIT_LABEL, 234, 115, 24, 9
-    EDITTEXT IDC_REPEAT_LIMIT, 264, 113, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT "Напоминать о долге када (дней, 0 — выкл.):", IDC_QADA_REMINDER_LABEL, 12, 131, 246, 9
-    EDITTEXT IDC_QADA_REMINDER, 264, 129, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
-    LTEXT "Задержка 0 мин — напомнить сразу при начале; повтор 0 мин или 0 раз отключает повторы.", IDC_JOURNAL_HINT, 12, 147, 294, 12
-    CONTROL "Хранение", IDC_JOURNAL_STORAGE_GROUP, "Button", BS_GROUPBOX, 6, 166, 308, 28
-    LTEXT "Хранить историю, дней (0 — не ограничивать):", IDC_HISTORY_DAYS_LABEL, 12, 180, 244, 9
-    EDITTEXT IDC_HISTORY_DAYS, 264, 177, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
+    CONTROL "Запуск и область уведомлений", IDC_STARTUP_GROUP, "Button", BS_GROUPBOX, 6, 68, 308, 54
+    CONTROL "Запускать при входе в Windows", IDC_AUTOSTART, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 79, 300, 11
+    CONTROL "Запускать свёрнутым в область уведомлений", IDC_START_MINIMIZED, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 94, 300, 11
+    CONTROL "Сворачивать в область уведомлений по кнопке закрытия", IDC_CLOSE_TRAY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 10, 109, 300, 11
+    CONTROL "Напоминания", IDC_JOURNAL_REMINDERS_GROUP, "Button", BS_GROUPBOX, 6, 130, 308, 78
+    LTEXT "Задержка напоминания, мин:", IDC_NOTIFY_DELAY_LABEL, 12, 145, 240, 9
+    EDITTEXT IDC_NOTIFY_DELAY, 264, 143, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "Интервал повтора, мин:", IDC_REPEAT_LABEL, 12, 161, 178, 9
+    EDITTEXT IDC_REPEAT_MIN, 192, 159, 36, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "Раз:", IDC_REPEAT_LIMIT_LABEL, 234, 161, 24, 9
+    EDITTEXT IDC_REPEAT_LIMIT, 264, 159, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "Напоминать о долге када (дней, 0 — выкл.):", IDC_QADA_REMINDER_LABEL, 12, 177, 246, 9
+    EDITTEXT IDC_QADA_REMINDER, 264, 175, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
+    LTEXT "Задержка 0 мин — напомнить сразу при начале; повтор 0 мин или 0 раз отключает повторы.", IDC_JOURNAL_HINT, 12, 193, 294, 12
+    CONTROL "Хранение", IDC_JOURNAL_STORAGE_GROUP, "Button", BS_GROUPBOX, 6, 212, 308, 27
+    LTEXT "Хранить историю, дней (0 — не ограничивать):", IDC_HISTORY_DAYS_LABEL, 12, 224, 244, 9
+    EDITTEXT IDC_HISTORY_DAYS, 264, 221, 34, 13, ES_AUTOHSCROLL | ES_NUMBER
 END
 
 IDD_SETTINGS_ADJUST DIALOGEX 0, 0, 322, 200

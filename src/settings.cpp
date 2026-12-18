@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cwchar>
 
 Json settingsToJson(const AppSettings &s) {
     Json root = Json::makeObject();
@@ -37,6 +38,8 @@ Json settingsToJson(const AppSettings &s) {
     root.set("last_qada_reminder", s.lastQadaReminder);
     root.set("nearest_lat", s.nearestLat);
     root.set("close_to_tray", s.closeToTray);
+    root.set("autostart", s.autostart);
+    root.set("start_minimized", s.startMinimized);
     root.set("active_tab", s.activeTab);
     root.set("language", s.language);
     if (s.windowSaved) {
@@ -118,6 +121,12 @@ void settingsFromJson(const Json &root, AppSettings &s) {
     if (root.get("close_to_tray").isBool()) {
         s.closeToTray = root.get("close_to_tray").asBool();
     }
+    if (root.get("autostart").isBool()) {
+        s.autostart = root.get("autostart").asBool();
+    }
+    if (root.get("start_minimized").isBool()) {
+        s.startMinimized = root.get("start_minimized").asBool();
+    }
     if (root.get("active_tab").isNumber()) {
         s.activeTab = std::clamp(root.get("active_tab").asInt(), 0, 2);
     }
@@ -182,4 +191,70 @@ Json AppSettings::toJournalSettings() const {
     root.set("repeat_minutes", repeatMinutes);
     root.set("repeat_limit", repeatLimit);
     return root;
+}
+
+namespace {
+const wchar_t *const kRunKey =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const wchar_t *const kRunValue = L"SalaatJournal";
+
+bool readAutostartValue(std::wstring &out) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &key)
+        != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD type = 0;
+    DWORD bytes = 0;
+    LONG result = RegQueryValueExW(key, kRunValue, nullptr, &type, nullptr,
+                                   &bytes);
+    if (result != ERROR_SUCCESS || type != REG_SZ || bytes == 0
+        || bytes > 8192) {
+        RegCloseKey(key);
+        return false;
+    }
+    out.resize(bytes / sizeof(wchar_t) + 1, L'\0');
+    result = RegQueryValueExW(key, kRunValue, nullptr, &type,
+                              reinterpret_cast<BYTE *>(out.data()), &bytes);
+    RegCloseKey(key);
+    if (result != ERROR_SUCCESS) return false;
+    out.resize(wcslen(out.c_str()));
+    return true;
+}
+}  // namespace
+
+bool setAutostartEnabled(bool enabled) {
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0,
+                        KEY_SET_VALUE, nullptr, &key, nullptr)
+        != ERROR_SUCCESS) {
+        return false;
+    }
+    LONG result = ERROR_SUCCESS;
+    if (enabled) {
+        std::wstring path = exePath();
+        if (path.empty()) {
+            RegCloseKey(key);
+            return false;
+        }
+        const std::wstring command = L"\"" + path + L"\"";
+        result = RegSetValueExW(
+            key, kRunValue, 0, REG_SZ,
+            reinterpret_cast<const BYTE *>(command.c_str()),
+            static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+    } else {
+        result = RegDeleteValueW(key, kRunValue);
+        if (result == ERROR_FILE_NOT_FOUND) result = ERROR_SUCCESS;
+    }
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS;
+}
+
+bool isAutostartEnabled() {
+    std::wstring value;
+    if (!readAutostartValue(value)) return false;
+    std::wstring path = exePath();
+    if (path.empty()) return false;
+    const std::wstring expected = L"\"" + path + L"\"";
+    return _wcsicmp(value.c_str(), expected.c_str()) == 0;
 }

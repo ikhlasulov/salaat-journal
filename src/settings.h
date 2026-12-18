@@ -29,6 +29,8 @@ struct AppSettings {
     bool enabled = true;
     bool notifyButtons = true;
     bool closeToTray = true;
+    bool autostart = false;
+    bool startMinimized = false;
     int historyDays = 365;
     int notifyDelayMinutes = 0;
     int repeatMinutes = 5;
@@ -57,3 +59,7 @@ struct AppSettings {
 
 Json settingsToJson(const AppSettings &settings);
 void settingsFromJson(const Json &root, AppSettings &settings);
+
+// Registers or removes the application in HKCU\...\Run for the current user.
+bool setAutostartEnabled(bool enabled);
+bool isAutostartEnabled();

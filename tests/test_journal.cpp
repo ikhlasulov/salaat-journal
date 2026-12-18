@@ -108,6 +108,8 @@ void testSettingsRoundTrip() {
     s.historyDays = 90;
     s.qadaReminder = 7;
     s.notifyDelayMinutes = 7;
+    s.autostart = true;
+    s.startMinimized = true;
     s.language = "en";
 
     Json json = settingsToJson(s);
@@ -126,6 +128,8 @@ void testSettingsRoundTrip() {
     CHECK(loaded.historyDays == 90);
     CHECK(loaded.qadaReminder == 7);
     CHECK(loaded.notifyDelayMinutes == 7);
+    CHECK(loaded.autostart == true);
+    CHECK(loaded.startMinimized == true);
     CHECK(loaded.language == "en");
 }
 

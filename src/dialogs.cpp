@@ -21,7 +21,7 @@
 
 namespace {
 
-const wchar_t *const kAppVersion = L"1.0.0";
+const wchar_t *const kAppVersion = L"1.0.1";
 
 std::vector<std::wstring> methodNames() {
     return {
@@ -283,6 +283,15 @@ void localizeJournalPage(HWND page) {
     setItemText(page, IDC_AUTO,
                 tr(L"Автоматически отмечать выполненной в конце окна",
                    L"Automatically mark as completed at the end of the window"));
+    setItemText(page, IDC_STARTUP_GROUP,
+                tr(L"Запуск и область уведомлений",
+                   L"Startup and notification area"));
+    setItemText(page, IDC_AUTOSTART,
+                tr(L"Запускать при входе в Windows",
+                   L"Launch at Windows startup"));
+    setItemText(page, IDC_START_MINIMIZED,
+                tr(L"Запускать свёрнутым в область уведомлений",
+                   L"Start minimized to the notification area"));
     setItemText(page, IDC_CLOSE_TRAY,
                 tr(L"Сворачивать в область уведомлений по кнопке закрытия",
                    L"Minimize to the notification area when closed"));
@@ -390,6 +399,8 @@ void loadJournalPage(SettingsState *st, HWND page) {
     setChecked(page, IDC_AUTO, s.autoConfirm);
     setChecked(page, IDC_NOTIFY, s.notify);
     setChecked(page, IDC_CLOSE_TRAY, s.closeToTray);
+    setChecked(page, IDC_AUTOSTART, s.autostart);
+    setChecked(page, IDC_START_MINIMIZED, s.startMinimized);
     setItemText(page, IDC_NOTIFY_DELAY, std::to_wstring(s.notifyDelayMinutes));
     setItemText(page, IDC_REPEAT_MIN, std::to_wstring(s.repeatMinutes));
     setItemText(page, IDC_REPEAT_LIMIT, std::to_wstring(s.repeatLimit));
@@ -568,6 +579,8 @@ bool collectJournal(SettingsState *st, HWND page) {
     st->draft.autoConfirm = checked(page, IDC_AUTO);
     st->draft.notify = checked(page, IDC_NOTIFY);
     st->draft.closeToTray = checked(page, IDC_CLOSE_TRAY);
+    st->draft.autostart = checked(page, IDC_AUTOSTART);
+    st->draft.startMinimized = checked(page, IDC_START_MINIMIZED);
     st->draft.notifyDelayMinutes = delay;
     st->draft.repeatMinutes = repeatMin;
     st->draft.repeatLimit = repeatLimit;
@@ -854,6 +867,17 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
             if (ok) ok = collectJournal(st, st->pages[2]);
             if (ok) ok = collectAdjust(st, st->pages[3]);
             if (!ok) return TRUE;
+            if ((st->draft.autostart || st->host->settings->autostart)
+                && !setAutostartEnabled(st->draft.autostart)) {
+                MessageBoxW(
+                    dlg,
+                    tr(L"Не удалось изменить автозапуск в реестре Windows.",
+                       L"Could not update Windows startup in the registry.")
+                        .c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
+                    MB_OK | MB_ICONWARNING);
+                return TRUE;
+            }
             AppSettings saved = st->draft;
             *st->host->settings = saved;
             setUiLanguage(st->host->settings->language);

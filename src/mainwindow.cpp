@@ -298,6 +298,10 @@ bool MainWindow::create(int showCommand) {
         && showCommand != SW_SHOWMINNOACTIVE) {
         showCommand = SW_SHOWMAXIMIZED;
     }
+    if (m_settings->startMinimized) {
+        showCommand = SW_HIDE;
+        m_hiddenToTray = true;
+    }
     ShowWindow(m_hwnd, showCommand);
     UpdateWindow(m_hwnd);
     return true;

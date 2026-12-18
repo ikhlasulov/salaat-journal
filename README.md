@@ -57,8 +57,9 @@ journal (`tracker.json`, version 1).
   configurable delay after the prayer time begins, repeat interval and repeat
   limit; optional automatic completion at the end of the window; optional
   qada debt reminder.
-- **Tray integration**: closing the window minimizes to the notification area;
-  exit from the tray menu or `Journal → Exit`.
+- **Startup and tray**: optional launch at Windows sign-in (current-user
+  `Run` registry key), optional start minimized to the notification area,
+  minimize to tray on close, exit from the tray menu or `Journal → Exit`.
 - **CSV export**: UTF-8 with BOM, opens in Excel; localized prayer and status
   names.
 - **Localisation**: English and Russian, switched in Settings without
@@ -93,7 +94,7 @@ Download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.0-win32\
+SalaatJournal-1.0.1-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -143,7 +144,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Expected result: `194 passed, 0 failed`.
+Expected result: `196 passed, 0 failed`.
 
 `./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
 a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and
