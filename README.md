@@ -100,7 +100,7 @@ journal (`tracker.json`, version 1).
 
 ### Installer
 
-Download `SalaatJournal-1.0.7-setup.exe` from
+Download `SalaatJournal-1.0.8-setup.exe` from
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) and run it.
 The standard wizard installs the application for all users:
 
@@ -119,7 +119,7 @@ Alternatively, download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.7-win32\
+SalaatJournal-1.0.8-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -164,7 +164,7 @@ from `installer/SalaatJournal.iss`:
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-It produces `dist/SalaatJournal-1.0.7-setup.exe`.
+It produces `dist/SalaatJournal-1.0.8-setup.exe`.
 
 Pass another engine path with `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`.
 `make app`, `make test-dll` and `make clean` are available as well.
