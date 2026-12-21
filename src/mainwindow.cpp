@@ -45,8 +45,8 @@ const ToolDef kToolDefs[] = {
     {IDC_BTN_EDIT, L"Изменить", L"Edit",
      L"Изменить выбранную запись (F2)", L"Edit the selected entry (F2)"},
     {IDC_BTN_QADA, L"Восполнить", L"Make up",
-     L"Добавить восполненный намаз — када (Ctrl+Q)",
-     L"Add a made-up prayer — qada (Ctrl+Q)"},
+     L"Отметить выбранный пропущенный намаз восполненным (Ctrl+Q)",
+     L"Mark the selected missed prayer as made up (Ctrl+Q)"},
     {IDC_BTN_DELETE, L"Удалить", L"Delete",
      L"Удалить выбранную запись (Del)", L"Delete the selected entry (Del)"},
     {IDC_BTN_SETTINGS, L"Параметры", L"Settings",
@@ -440,9 +440,12 @@ HMENU MainWindow::buildMenu() const {
            tr(L"Подтвердить", L"Confirm"));
     append(journal, MF_STRING, IDM_SKIP, tr(L"Пропустить", L"Skip"));
     append(journal, MF_SEPARATOR, 0, L"");
+    append(journal, MF_STRING, IDM_MAKE_UP,
+           tr(L"Восполнить выбранный намаз",
+              L"Mark selected prayer as made up"));
     append(journal, MF_STRING, IDM_QADA,
-           tr(L"Восполнить пропущенный намаз…",
-              L"Make up a missed prayer…"));
+           tr(L"Добавить запись када…",
+              L"Add a qada record…"));
     append(journal, MF_STRING, IDM_INITIAL_QADA,
            tr(L"Начальный долг када…", L"Initial qada debt…"));
     append(journal, MF_SEPARATOR, 0, L"");
@@ -1596,8 +1599,8 @@ void MainWindow::showTrayMenu() {
     AppendMenuW(menu, MF_STRING | (skippable ? MF_ENABLED : MF_GRAYED),
                 IDM_SKIP, skipText.c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    const std::wstring qadaText = tr(L"Восполнить пропущенный намаз…",
-                                     L"Make up a missed prayer…");
+    const std::wstring qadaText = tr(L"Добавить запись када…",
+                                     L"Add a qada record…");
     AppendMenuW(menu,
                 MF_STRING | (m_settings->enabled ? MF_ENABLED : MF_GRAYED),
                 IDM_QADA, qadaText.c_str());
@@ -1688,6 +1691,9 @@ void MainWindow::executeCommand(int id) {
         deleteSelected();
         break;
     case IDC_BTN_QADA:
+    case IDM_MAKE_UP:
+        makeUpSelected();
+        break;
     case IDM_QADA:
         showQadaDialog();
         break;
@@ -1756,6 +1762,20 @@ void MainWindow::skipSelected() {
     const JournalEntry *entry = selectedEntry();
     if (!entry) return;
     if (m_journal->skip(entry->id)) refresh(true);
+}
+
+void MainWindow::makeUpSelected() {
+    const JournalEntry *entry = selectedEntry();
+    if (entry && !entry->qada) {
+        if (entry->status == "missed" || entry->status == "skipped") {
+            if (m_journal->markMadeUp(entry->id)) refresh(true);
+            return;
+        }
+        if (entry->status == "made-up") return;
+    }
+    // No eligible row selected: keep the standalone qada-record dialog
+    // available from the button as a fallback.
+    showQadaDialog();
 }
 
 void MainWindow::deleteSelected() {
@@ -2350,15 +2370,6 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (m_settings->closeToTray && m_trayAdded && !m_exiting) {
             ShowWindow(m_hwnd, SW_HIDE);
             m_hiddenToTray = true;
-            if (!m_hideHintShown) {
-                m_hideHintShown = true;
-                notifyBalloon(
-                    L"Salaat Journal",
-                    tr(L"Приложение свёрнуто в область уведомлений. "
-                       L"Двойной щелчок по значку откроет окно.",
-                       L"The application was minimized to the notification "
-                       L"area. Double-click the icon to open the window."));
-            }
             return 0;
         }
         m_exiting = true;

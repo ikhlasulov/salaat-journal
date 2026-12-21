@@ -94,6 +94,7 @@ public:
     bool isConfirmable(const JournalEntry &entry) const;
     bool confirm(const std::string &id);
     bool skip(const std::string &id);
+    bool markMadeUp(const std::string &id);
     bool updateEntry(const JournalEntry &updated);
     bool removeEntry(const std::string &id);
     bool addQada(const std::string &prayer, const CivilDate &date,

@@ -397,6 +397,25 @@ void testJournalHistoryAndStats(SalaatEngine &engine) {
     CHECK(stats.perfectDays == 0);
 
     std::vector<JournalEntry> today = journal.entriesFor(CivilDate{2026, 12, 16});
+    const JournalEntry *fajr = findPrayer(today, "fajr");
+    CHECK(fajr != nullptr);
+    if (fajr) {
+        // "Восполнить" changes the missed entry itself to made-up instead of
+        // creating a separate qada record.
+        CHECK(journal.markMadeUp(fajr->id));
+        const JournalEntry madeUp = journal.entry(fajr->id);
+        CHECK(madeUp.status == "made-up");
+        CHECK(!madeUp.qada);
+        CHECK(!madeUp.confirmedAt.empty());
+        CHECK(!journal.markMadeUp(fajr->id));
+        stats = journal.statistics();
+        CHECK(stats.missed == 0);
+        CHECK(stats.madeUp == 1);
+        CHECK(stats.qadaEntries == 0);
+        CHECK(stats.totalQada == 0);
+        CHECK(stats.prayerMissed[0] == 0);
+        CHECK(stats.prayerDone[0] == 1);
+    }
     const JournalEntry *dhuhr = findPrayer(today, "dhuhr");
     CHECK(dhuhr != nullptr);
     if (dhuhr) CHECK(journal.confirm(dhuhr->id));

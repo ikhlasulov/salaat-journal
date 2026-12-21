@@ -623,6 +623,19 @@ bool Journal::skip(const std::string &id) {
     return true;
 }
 
+bool Journal::markMadeUp(const std::string &id) {
+    JournalEntry *entry = find(id);
+    if (!entry || entry->qada || entry->done()) return false;
+    if (entry->status != "missed" && entry->status != "skipped") {
+        return false;
+    }
+    entry->status = "made-up";
+    entry->confirmedAt = localIso(m_now());
+    entry->notified = true;
+    save();
+    return true;
+}
+
 bool Journal::updateEntry(const JournalEntry &updated) {
     JournalEntry *entry = find(updated.id);
     if (!entry) return false;

@@ -73,6 +73,7 @@ private:
 
     void confirmSelected();
     void skipSelected();
+    void makeUpSelected();
     void confirmCurrentPending();
     void skipCurrentPending();
     bool findCurrentPending(JournalEntry &out, bool skippable) const;
@@ -169,7 +170,6 @@ private:
     NOTIFYICONDATAW m_nid{};
     HICON m_trayIcon = nullptr;
     bool m_trayAdded = false;
-    bool m_hideHintShown = false;
     bool m_startupReminderChecked = false;
     bool m_exiting = false;
     std::wstring m_lastTrayTip;
