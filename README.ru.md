@@ -263,7 +263,8 @@ IMPORTANT.md         обязательные правила интерфейс�
 - **Конвертация Хиджры**: библиотека Hijri (Arabeyes, Nadim Shaikli,
   LGPL-2.1-or-later).
 - **Формат журнала**: совместимость с Namaz `tracker.json` версии 1.
-- **Значок приложения**: оригинальная графика, предоставленная для проекта.
+- **Значок приложения**: на основе [набора иконок Tango](https://commons.wikimedia.org/wiki/Tango_icons) (Tango Desktop
+  Project).
 
 Подробности — в [THIRD_PARTY.md](THIRD_PARTY.md).
 

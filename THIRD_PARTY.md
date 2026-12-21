@@ -38,5 +38,6 @@ modified at runtime.
 
 ## Application icon
 
-`src/assets/app-icon.png` and the derived `src/assets/app.ico` are original
-artwork supplied for the project (GPL-3.0-or-later).
+`src/assets/app-icon.png` and the derived `src/assets/app.ico` are based on
+the [Tango icon theme](https://commons.wikimedia.org/wiki/Tango_icons) (Tango
+Desktop Project).

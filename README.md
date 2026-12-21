@@ -261,7 +261,8 @@ IMPORTANT.md         mandatory UI rules
   (LGPL-2.1-or-later).
 - **Journal format**: compatible with the Namaz `tracker.json` version 1
   schema.
-- **Application icon**: original artwork supplied for the project.
+- **Application icon**: based on the [Tango icon theme](https://commons.wikimedia.org/wiki/Tango_icons) (Tango Desktop
+  Project).
 
 See [THIRD_PARTY.md](THIRD_PARTY.md) for details.
 
