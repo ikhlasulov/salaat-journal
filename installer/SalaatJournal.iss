@@ -1,5 +1,5 @@
 #define MyAppName "Salaat Journal"
-#define MyAppVersion "1.0.6"
+#define MyAppVersion "1.0.7"
 #define MyAppPublisher "Ikhlasulov"
 #define MyAppURL "https://github.com/ikhlasulov/salaat-journal"
 #define MyAppExeName "SalaatJournal.exe"
@@ -25,7 +25,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma
 SolidCompression=yes
 LicenseFile=..\LICENSE
-VersionInfoVersion=1.0.6.0
+VersionInfoVersion=1.0.7.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Setup
 VersionInfoProductName={#MyAppName}

@@ -49,6 +49,9 @@ journal (`tracker.json`, version 1).
   `made-up`.
 - **Qada debt**: initial debt, missed prayers, made-up prayer entries and
   moving old missed prayers to the initial debt when old records are deleted.
+  The “Make up” button marks the selected missed prayer as made up in place
+  instead of creating a separate qada record; a standalone qada record can
+  still be added from “Journal → Add a qada record…”.
 - **History**: retention for all time or a configured number of days, search
   by prayer, status or date, manual editing of status, deleting a single
   entry and deleting records older than the retention period.
@@ -60,7 +63,8 @@ journal (`tracker.json`, version 1).
   the window; optional qada debt reminder.
 - **Startup and tray**: optional launch at Windows sign-in (current-user
   `Run` registry key), optional start minimized to the notification area,
-  minimize to tray on close, exit from the tray menu or `Journal → Exit`.
+  minimize to tray on close without a popup notification, exit from the tray
+  menu or `Journal → Exit`.
 - **CSV export**: UTF-8 with BOM, opens in Excel; localized prayer and status
   names (date, prayer, status, scheduled time, confirmation time, qada flag).
 - **Localisation**: English and Russian, switched in Settings without
@@ -96,7 +100,7 @@ journal (`tracker.json`, version 1).
 
 ### Installer
 
-Download `SalaatJournal-1.0.6-setup.exe` from
+Download `SalaatJournal-1.0.7-setup.exe` from
 [Releases](https://github.com/ikhlasulov/salaat-journal/releases) and run it.
 The standard wizard installs the application for all users:
 
@@ -115,7 +119,7 @@ Alternatively, download the latest archive from
 to any folder and run `SalaatJournal.exe`:
 
 ```text
-SalaatJournal-1.0.6-win32\
+SalaatJournal-1.0.7-win32\
   SalaatJournal.exe
   SalaatTime.dll
   LICENSE
@@ -160,7 +164,7 @@ from `installer/SalaatJournal.iss`:
 ISCC.exe installer\SalaatJournal.iss
 ```
 
-It produces `dist/SalaatJournal-1.0.6-setup.exe`.
+It produces `dist/SalaatJournal-1.0.7-setup.exe`.
 
 Pass another engine path with `ENGINE_DLL=/path/SalaatTime.dll ./build.sh`.
 `make app`, `make test-dll` and `make clean` are available as well.
@@ -174,7 +178,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Expected result: `210 passed, 0 failed`.
+Expected result: `222 passed, 0 failed`.
 
 `./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
 a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and

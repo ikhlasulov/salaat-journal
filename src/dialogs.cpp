@@ -21,7 +21,7 @@
 
 namespace {
 
-const wchar_t *const kAppVersion = L"1.0.6";
+const wchar_t *const kAppVersion = L"1.0.7";
 
 std::vector<std::wstring> methodNames() {
     return {
