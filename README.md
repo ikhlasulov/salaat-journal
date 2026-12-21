@@ -40,11 +40,15 @@ journal (`tracker.json`, version 1).
 
 ## Features
 
-- **Today view**: Fajr, Dhuhr, Asr, Maghrib, Isha and optional Witr with
-  current prayer, countdown, progress bar, Gregorian and Hijri dates and Qibla
-  direction.
+- **Today view**: compact information block on the dialog face colour
+  (next/current prayer or “Prayers for today are complete”, countdown,
+  Gregorian/Hijri dates, city and Qibla), a full-height prayer list (Fajr,
+  Dhuhr, Asr, Maghrib, Isha and optional Witr) and three local buttons
+  (`Confirm` default, `Skip`, `Edit…`).
 - **Prayer windows**: confirm or skip a prayer while its window is open;
-  double-clicking a row confirms the selected prayer.
+  `Enter` or double-clicking a row confirms the selected prayer when possible;
+  the list context menu contains only applicable commands and marks the
+  default action in bold.
 - **Statuses**: `pending`, `confirmed`, `auto`, `skipped`, `missed`,
   `made-up`.
 - **Qada debt**: initial debt, missed prayers, made-up prayer entries and
@@ -52,10 +56,14 @@ journal (`tracker.json`, version 1).
   The “Make up” button marks the selected missed prayer as made up in place
   instead of creating a separate qada record; a standalone qada record can
   still be added from “Journal → Add a qada record…”.
-- **History**: retention for all time or a configured number of days, search
-  by prayer, status or date, manual editing of status, deleting a single
-  entry and deleting records older than the retention period.
-- **Summary**: overall statistics, qada debt by prayer and today's status.
+- **History**: filters above the full-width list (`Search:`, `Status:`,
+  `Period:`), retention for all time or a configured number of days, search,
+  manual editing of status, deleting a single entry and deleting records older
+  than the retention period; local buttons (`Edit…` default, `Make up`,
+  `Delete`) and the result counter in the status bar.
+- **Summary**: three sections with bold headings and no group boxes — overall
+  statistics, qada debt by prayer and today's status; tables size themselves
+  to their rows and numeric columns are right-aligned.
 - **Notifications**: tray notifications when a prayer window opens, with a
   configurable delay after the prayer time begins, repeat interval and repeat
   limit; optional reminder at startup for a prayer already in its window
@@ -69,17 +77,21 @@ journal (`tracker.json`, version 1).
   names (date, prayer, status, scheduled time, confirmation time, qada flag).
 - **Localisation**: English and Russian, switched in Settings without
   restarting the application.
+- **Settings property sheet**: five tabs — Location, Calculation, Journal,
+  Reminders, Adjustments — with aligned fields, no group frames, and shared
+  Language / Defaults / OK / Cancel controls at the bottom.
 - **Calculation settings**: city picker with an embedded city database,
   coordinates, time zone and daylight saving time, calculation method
   (Custom, Egypt, Karachi Shafi/Hanafi, ISNA, MWL, Umm al-Qura), madhhab,
   rounding, high-latitude rules (ITL 0…15), Fajr/Isha angles, per-prayer
   adjustments (`adjust[]`, `dhuhr_minutes`, `maghrib_minutes`) and Witr.
 - **Native interface**: standard Win32 / Common Controls v6 controls only:
-  menu, text buttons, `SysTabControl32`, `SysListView32`, status bar, progress
-  bar and resource dialogs. System colours, system font and system theme are
-  used; there is no custom drawing or custom icon set (see `IMPORTANT.md`).
-  The application icon is built from `src/assets/app-icon.png` into
-  `src/assets/app.ico`.
+  menu, `SysTabControl32` directly under the menu, `SysListView32`, two-panel
+  status bar, local page buttons, context menus and resource dialogs (with
+  `SysDateTimePick32`, `msctls_updown32`). System colours, system font and
+  system theme are used; there is no toolbar, no white page panel, no custom
+  drawing and no custom icon set (see `IMPORTANT.md`). The application icon is
+  built from `src/assets/app-icon.png` into `src/assets/app.ico`.
 - **Layout and repaint**: the main window defaults to 920×520 so every
   Summary table fits comfortably; resizing and switching tabs repaint the
   whole page background and all controls without trails or duplicated
@@ -180,9 +192,11 @@ make test-dll
 
 Expected result: `331 passed, 0 failed`.
 
-`./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
-a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and
-ImageMagick).
+`./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb (classic
+Wine appearance: winecfg → Desktop Integration → No Theme) and writes RU/EN
+screenshots to `tests/out/`: Today, History, Summary, context menus, Edit,
+Add qada record, Initial qada debt, City picker, About and all five Settings
+pages (needs `wine`, `xvfb-run`, `xdotool` and ImageMagick or ffmpeg).
 
 Manual launch under Xvfb or a portable Wine:
 

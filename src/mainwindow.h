@@ -48,19 +48,20 @@ private:
     void applyFonts();
     void applyLocalization();
     HMENU buildMenu() const;
-    void configureActionBar();
     void layout();
-    HWND buttonForCommand(int id) const;
     void layoutToday(const RECT &inner);
     void layoutHistory(const RECT &inner);
     void layoutSummary(const RECT &inner);
     void updateColumnWidths();
+    void showListContextMenu(HWND list, POINT screenPoint);
+    int summaryListHeight(HWND list, HDC dc) const;
 
     void showTab(int index, bool focusTab = false);
     void updateTabVisibility();
     void refreshWindowTitle();
 
     void updateButtons();
+    void updateMenuState();
     void updateStatusBar();
     void updateTodayHeader();
     void updateSummary(bool force);
@@ -80,7 +81,6 @@ private:
     void deleteSelected();
     void pruneHistory();
     void exportCsv();
-    void pickCity();
     void openDataFolder();
     void showSettingsDialog();
     void showQadaDialog();
@@ -109,17 +109,8 @@ private:
 
     HWND m_hwnd = nullptr;
     HMENU m_menu = nullptr;
-    HWND m_btnConfirm = nullptr;
-    HWND m_btnSkip = nullptr;
-    HWND m_btnEdit = nullptr;
-    HWND m_btnQada = nullptr;
-    HWND m_btnDelete = nullptr;
-    HWND m_btnSettings = nullptr;
-    HWND m_btnExport = nullptr;
-    HWND m_toolbarSeparator = nullptr;
-    HWND m_toolbarDivider = nullptr;
     HWND m_tab = nullptr;
-    HWND m_pagePanel = nullptr;
+    HWND m_tabBack = nullptr;
     HWND m_status = nullptr;
 
     // Today page.
@@ -128,9 +119,11 @@ private:
     HWND m_todayDate = nullptr;
     HWND m_todayHijri = nullptr;
     HWND m_todayLocation = nullptr;
-    HWND m_todayProgress = nullptr;
     HWND m_todaySeparator = nullptr;
     HWND m_listToday = nullptr;
+    HWND m_btnConfirm = nullptr;
+    HWND m_btnSkip = nullptr;
+    HWND m_btnTodayEdit = nullptr;
 
     // History page.
     HWND m_histSearchLabel = nullptr;
@@ -139,35 +132,33 @@ private:
     HWND m_histSearch = nullptr;
     HWND m_histStatus = nullptr;
     HWND m_histPeriod = nullptr;
-    HWND m_histCount = nullptr;
     HWND m_listHistory = nullptr;
+    HWND m_btnHistoryEdit = nullptr;
+    HWND m_btnQada = nullptr;
+    HWND m_btnDelete = nullptr;
 
     // Summary page.
-    HWND m_summaryStatsGroup = nullptr;
+    HWND m_summaryStatsTitle = nullptr;
     HWND m_summaryStats = nullptr;
-    HWND m_summaryDebtGroup = nullptr;
+    HWND m_summaryDebtTitle = nullptr;
     HWND m_summaryDebt = nullptr;
-    HWND m_summaryTodayGroup = nullptr;
+    HWND m_summaryTodayTitle = nullptr;
     HWND m_summaryToday = nullptr;
 
     HFONT m_font = nullptr;
+    HFONT m_boldFont = nullptr;
 
     int m_dpi = 96;
     int m_tabIndex = 0;
     int m_minTrackWidth = 760;
     int m_minTrackHeight = 460;
-    int m_toolbarHeight = 34;
-    int m_toolbarNaturalWidth = 0;
-    int m_buttonHeight = 24;
-    int m_toolbarSeparatorX = 0;
-    std::vector<int> m_buttonX;
-    std::vector<int> m_buttonWidths;
     bool m_refreshing = false;
     bool m_hiddenToTray = false;
     std::string m_selectedId;
     std::string m_signature;
     std::string m_summarySignature;
     std::vector<JournalEntry> m_rows;
+    size_t m_historyTotal = 0;
 
     NOTIFYICONDATAW m_nid{};
     HICON m_trayIcon = nullptr;

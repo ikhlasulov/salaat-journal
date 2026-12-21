@@ -203,15 +203,17 @@ std::wstring prettyIso(const std::string &iso) {
 
 // ---------------------------------------------------------------------------
 // Settings dialog
-// ---------------------------------------------------------------------------
+
+HFONT derivedBoldFont(HWND control, int scaleNum, int scaleDen);
 
 struct SettingsState {
     const DialogHost *host = nullptr;
     AppSettings draft;
     HWND dlg = nullptr;
     HWND tab = nullptr;
-    HWND pages[4] = {nullptr, nullptr, nullptr, nullptr};
+    HWND pages[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     int current = 0;
+    HFONT headingFont = nullptr;
 };
 
 void localizeLocationPage(HWND page) {
@@ -219,52 +221,42 @@ void localizeLocationPage(HWND page) {
                 tr(L"Выберите город из списка или введите координаты вручную.",
                    L"Choose a city from the list or enter coordinates "
                    L"manually."));
-    setItemText(page, IDC_LOC_GROUP, tr(L"Город и координаты",
-                                        L"City and coordinates"));
-    setItemText(page, IDC_LOC_CITY_LABEL, tr(L"Город:", L"City:"));
+    setItemText(page, IDC_LOC_CITY_LABEL, tr(L"&Город:", L"&City:"));
     setItemText(page, IDC_CITY_PICK,
-                tr(L"Выбрать город…", L"Choose city…"));
+                tr(L"&Выбрать город…", L"Ch&oose city…"));
     setItemText(page, IDC_LOC_LAT_LABEL,
-                tr(L"Широта, °:", L"Latitude, °:"));
+                tr(L"&Широта, °:", L"&Latitude, °:"));
     setItemText(page, IDC_LOC_LON_LABEL,
-                tr(L"Долгота, °:", L"Longitude, °:"));
+                tr(L"&Долгота, °:", L"Lon&gitude, °:"));
     setItemText(page, IDC_LOC_TZ_LABEL,
-                tr(L"Часовой пояс (UTC):", L"Time zone (UTC):"));
-    setItemText(page, IDC_DST, tr(L"Летнее время (+1 ч)",
-                                  L"Daylight saving time (+1 h)"));
-    setItemText(page, IDC_SET_HINT,
-                tr(L"Смещение пояса и летнее время применяются при расчёте "
-                   L"местного времени молитв.",
-                   L"The time-zone offset and daylight saving time are used "
-                   L"to calculate local prayer times."));
-    setItemText(page, IDC_LOC_DIR_GROUP,
-                tr(L"Справочник городов", L"City directory"));
+                tr(L"Часовой &пояс (UTC):", L"Time &zone (UTC):"));
+    setItemText(page, IDC_DST, tr(L"&Летнее время (+1 ч)",
+                                  L"&Daylight saving time (+1 h)"));
     setItemText(page, IDC_LOC_DIR_TEXT,
-                tr(L"Координаты можно вводить с точкой или запятой. Встроенный "
-                   L"справочник содержит города и их часовые пояса.",
-                   L"Coordinates may use a dot or a comma. The built-in "
-                   L"directory contains cities and their time zones."));
+                tr(L"Встроенный справочник содержит города и их часовые "
+                   L"пояса; координаты можно вводить с точкой или запятой.",
+                   L"The built-in directory contains cities and their time "
+                   L"zones; coordinates may use a dot or a comma."));
 }
 
 void localizeCalcPage(HWND page) {
-    setItemText(page, IDC_CALC_GROUP,
-                tr(L"Метод расчёта", L"Calculation method"));
+    setItemText(page, IDC_CALC_INTRO,
+                tr(L"Выберите метод расчёта и правила для высоких широт.",
+                   L"Choose the calculation method and high-latitude rules."));
     setItemText(page, IDC_CALC_METHOD_LABEL,
-                tr(L"Метод расчёта:", L"Calculation method:"));
+                tr(L"&Метод расчёта:", L"&Calculation method:"));
     setItemText(page, IDC_CALC_MATHHAB_LABEL,
-                tr(L"Мазхаб (Аср):", L"Madhhab (Asr):"));
+                tr(L"Ма&зхаб (Аср):", L"&Madhhab (Asr):"));
     setItemText(page, IDC_CALC_ROUND_LABEL,
-                tr(L"Округление:", L"Rounding:"));
+                tr(L"&Округление:", L"&Rounding:"));
     setItemText(page, IDC_CALC_EXTREME_LABEL,
-                tr(L"Высокие широты:", L"High latitudes:"));
+                tr(L"&Высокие широты:", L"&High latitudes:"));
     setItemText(page, IDC_CALC_FAJR_LABEL,
-                tr(L"Угол Фаджра, °:", L"Fajr angle, °:"));
+                tr(L"Угол &Фаджра, °:", L"&Fajr angle, °:"));
     setItemText(page, IDC_CALC_ISHA_LABEL,
-                tr(L"Угол Иши, °:", L"Isha angle, °:"));
-    setItemText(page, IDC_CALC_HIGH_GROUP,
-                tr(L"Правила высоких широт", L"High-latitude rules"));
+                tr(L"Угол &Иши, °:", L"&Isha angle, °:"));
     setItemText(page, IDC_CALC_NEAREST_LABEL,
-                tr(L"Широта для правил, °:", L"Latitude for rules, °:"));
+                tr(L"Широта для &правил, °:", L"Latitude for r&ules, °:"));
     setItemText(page, IDC_CALC_NEAREST_HINT,
                 tr(L"Используется методами «ближайшая широта» и аналогичными "
                    L"(обычно 48.5).",
@@ -274,50 +266,51 @@ void localizeCalcPage(HWND page) {
 
 void localizeJournalPage(HWND page) {
     setItemText(page, IDC_ENABLED,
-                tr(L"Вести журнал молитв", L"Track prayer journal"));
+                tr(L"&Вести журнал молитв", L"&Track prayer journal"));
     setItemText(page, IDC_WITR,
-                tr(L"Отслеживать Витр (последняя треть ночи)",
-                   L"Track Witr (last third of the night)"));
-    setItemText(page, IDC_NOTIFY,
-                tr(L"Напоминать о наступлении молитвы",
-                   L"Remind when a prayer time begins"));
-    setItemText(page, IDC_AUTO,
-                tr(L"Автоматически отмечать выполненной в конце окна",
-                   L"Automatically mark as completed at the end of the window"));
-    setItemText(page, IDC_STARTUP_GROUP,
+                tr(L"&Отслеживать Витр (последняя треть ночи)",
+                   L"Track &Witr (last third of the night)"));
+    setItemText(page, IDC_STARTUP_HEADING,
                 tr(L"Запуск и область уведомлений",
                    L"Startup and notification area"));
     setItemText(page, IDC_AUTOSTART,
-                tr(L"Запускать при входе в Windows",
-                   L"Launch at Windows startup"));
+                tr(L"&Запускать при входе в Windows",
+                   L"&Launch at Windows startup"));
     setItemText(page, IDC_START_MINIMIZED,
-                tr(L"Запускать свёрнутым в область уведомлений",
-                   L"Start minimized to the notification area"));
-    setItemText(page, IDC_STARTUP_NOTIFY,
-                tr(L"Показывать напоминание о молитве при запуске",
-                   L"Show prayer reminder at startup"));
+                tr(L"Запускать свёрнутым в &область уведомлений",
+                   L"Start &minimized to the notification area"));
     setItemText(page, IDC_CLOSE_TRAY,
-                tr(L"Сворачивать в область уведомлений по кнопке закрытия",
-                   L"Minimize to the notification area when closed"));
-    setItemText(page, IDC_JOURNAL_REMINDERS_GROUP,
-                tr(L"Напоминания", L"Reminders"));
-    setItemText(page, IDC_NOTIFY_DELAY_LABEL,
-                tr(L"Задержка напоминания, мин:",
-                   L"Notification delay, min:"));
-    setItemText(page, IDC_REPEAT_LABEL,
-                tr(L"Интервал повтора, мин:", L"Repeat interval, min:"));
-    setItemText(page, IDC_REPEAT_LIMIT_LABEL, tr(L"Раз:", L"Times:"));
-    setItemText(page, IDC_QADA_REMINDER_LABEL,
-                tr(L"Напоминать о долге када (дней, 0 — выкл.):",
-                   L"Qada debt reminder (days, 0 = off):"));
-    setItemText(page, IDC_JOURNAL_HINT,
-                tr(L"Задержка 0 мин — сразу; повтор 0 мин или 0 раз — без повторов.",
-                   L"0 min delay = immediately; 0 min or 0 repeats = no repeats."));
-    setItemText(page, IDC_JOURNAL_STORAGE_GROUP,
-                tr(L"Хранение", L"Storage"));
+                tr(L"Сворачи&вать в область уведомлений по кнопке закрытия",
+                   L"Minimize to the notification area when &closed"));
     setItemText(page, IDC_HISTORY_DAYS_LABEL,
-                tr(L"Хранить историю, дней (0 — не ограничивать):",
-                   L"Keep history, days (0 = unlimited):"));
+                tr(L"&Хранить историю, дней (0 — не ограничивать):",
+                   L"&Keep history, days (0 = unlimited):"));
+}
+
+void localizeRemindPage(HWND page) {
+    setItemText(page, IDC_NOTIFY,
+                tr(L"&Напоминать о наступлении молитвы",
+                   L"&Remind when a prayer time begins"));
+    setItemText(page, IDC_AUTO,
+                tr(L"&Автоматически отмечать выполненной в конце окна",
+                   L"Automatically mark as &completed at the end of the window"));
+    setItemText(page, IDC_STARTUP_NOTIFY,
+                tr(L"&Показывать напоминание о молитве при запуске",
+                   L"&Show prayer reminder at startup"));
+    setItemText(page, IDC_NOTIFY_DELAY_LABEL,
+                tr(L"&Задержка напоминания, мин:",
+                   L"&Delay reminder, min:"));
+    setItemText(page, IDC_REPEAT_LABEL,
+                tr(L"&Интервал повтора, мин:", L"Repeat &interval, min:"));
+    setItemText(page, IDC_REPEAT_LIMIT_LABEL, tr(L"&Раз:", L"&Times:"));
+    setItemText(page, IDC_QADA_REMINDER_LABEL,
+                tr(L"Напоминать о &долге када (дней, 0 — выкл.):",
+                   L"Remind about &qada debt (days, 0 = off):"));
+    setItemText(page, IDC_JOURNAL_HINT,
+                tr(L"Задержка 0 мин — напомнить сразу при начале; повтор 0 мин "
+                   L"или 0 раз отключает повторы.",
+                   L"0 min delay = remind immediately when it starts; 0 min or "
+                   L"0 repeats disables repeats."));
 }
 
 void localizeAdjustPage(HWND page) {
@@ -326,26 +319,24 @@ void localizeAdjustPage(HWND page) {
                    L"(от −60 до 60 минут):",
                    L"Adjustments are added to the calculated prayer times "
                    L"(−60 to 60 minutes):"));
-    setItemText(page, IDC_ADJ_GROUP, tr(L"Поправки, минут",
-                                        L"Adjustments, minutes"));
     const int labelIds[6] = {
         IDC_ADJ_FAJR_LABEL, IDC_ADJ_DHUHR_LABEL, IDC_ADJ_ASR_LABEL,
         IDC_ADJ_MAGHRIB_LABEL, IDC_ADJ_ISHA_LABEL, IDC_ADJ_WITR_LABEL,
     };
     const std::wstring names[6] = {
-        tr(L"Фаджр:", L"Fajr:"), tr(L"Зухр:", L"Dhuhr:"),
-        tr(L"Аср:", L"Asr:"), tr(L"Магриб:", L"Maghrib:"),
-        tr(L"Иша:", L"Isha:"), tr(L"Витр:", L"Witr:"),
+        tr(L"&Фаджр:", L"&Fajr:"), tr(L"Зу&хр:", L"D&huhr:"),
+        tr(L"&Аср:", L"&Asr:"), tr(L"Маг&риб:", L"Ma&ghrib:"),
+        tr(L"&Иша:", L"&Isha:"), tr(L"&Витр:", L"&Witr:"),
     };
     for (int i = 0; i < 6; ++i) setItemText(page, labelIds[i], names[i]);
     setItemText(page, IDC_ADJ_DHUHR_MIN_LABEL,
-                tr(L"Дополнительно к Зухру, мин:",
-                   L"Extra for Dhuhr, min:"));
+                tr(L"Дополнительно к &Зухру, мин:",
+                   L"Extra for &Dhuhr, min:"));
     setItemText(page, IDC_ADJ_MAGHRIB_MIN_LABEL,
-                tr(L"Дополнительно к Магрибу, мин:",
-                   L"Extra for Maghrib, min:"));
+                tr(L"Дополнительно к &Магрибу, мин:",
+                   L"Extra for &Maghrib, min:"));
     setItemText(page, IDC_ADJ_RESET,
-                tr(L"Сбросить поправки", L"Reset adjustments"));
+                tr(L"С&бросить поправки", L"&Reset adjustments"));
     setItemText(page, IDC_ADJ_NOTE,
                 tr(L"Поправка Витра сдвигает начало последней трети ночи, "
                    L"но не границу окна до Фаджра.",
@@ -398,17 +389,21 @@ void loadJournalPage(SettingsState *st, HWND page) {
     const AppSettings &s = st->draft;
     setChecked(page, IDC_ENABLED, s.enabled);
     setChecked(page, IDC_WITR, s.witr);
-    setChecked(page, IDC_AUTO, s.autoConfirm);
-    setChecked(page, IDC_NOTIFY, s.notify);
     setChecked(page, IDC_CLOSE_TRAY, s.closeToTray);
     setChecked(page, IDC_AUTOSTART, s.autostart);
     setChecked(page, IDC_START_MINIMIZED, s.startMinimized);
+    setItemText(page, IDC_HISTORY_DAYS, std::to_wstring(s.historyDays));
+}
+
+void loadRemindPage(SettingsState *st, HWND page) {
+    const AppSettings &s = st->draft;
+    setChecked(page, IDC_NOTIFY, s.notify);
+    setChecked(page, IDC_AUTO, s.autoConfirm);
     setChecked(page, IDC_STARTUP_NOTIFY, s.notifyOnStartup);
     setItemText(page, IDC_NOTIFY_DELAY, std::to_wstring(s.notifyDelayMinutes));
     setItemText(page, IDC_REPEAT_MIN, std::to_wstring(s.repeatMinutes));
     setItemText(page, IDC_REPEAT_LIMIT, std::to_wstring(s.repeatLimit));
     setItemText(page, IDC_QADA_REMINDER, std::to_wstring(s.qadaReminder));
-    setItemText(page, IDC_HISTORY_DAYS, std::to_wstring(s.historyDays));
 }
 
 void loadAdjustPage(SettingsState *st, HWND page) {
@@ -426,7 +421,8 @@ void reloadSettingsPages(SettingsState *st) {
     loadLocationPage(st, st->pages[0]);
     loadCalcPage(st, st->pages[1]);
     loadJournalPage(st, st->pages[2]);
-    loadAdjustPage(st, st->pages[3]);
+    loadRemindPage(st, st->pages[3]);
+    loadAdjustPage(st, st->pages[4]);
     if (st->dlg) {
         selectCombo(st->dlg, IDC_LANGUAGE,
                     st->draft.language == "en" ? 1 : 0);
@@ -434,8 +430,9 @@ void reloadSettingsPages(SettingsState *st) {
 }
 
 void showSettingsPage(SettingsState *st, int index) {
+    index = std::clamp(index, 0, 4);
     st->current = index;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         ShowWindow(st->pages[i], i == index ? SW_SHOW : SW_HIDE);
     }
     if (st->tab) {
@@ -453,18 +450,25 @@ void positionSettingsPages(SettingsState *st) {
     MapWindowPoints(st->tab, st->dlg, &origin, 1);
     int width = std::max(100, static_cast<int>(rect.right - rect.left));
     int height = std::max(100, static_cast<int>(rect.bottom - rect.top));
-    for (HWND page : st->pages) {
+    for (int i = 0; i < 5; ++i) {
+        HWND page = st->pages[i];
         if (page) {
             MoveWindow(page, origin.x, origin.y, width, height, TRUE);
         }
     }
 }
 
-bool collectLocation(SettingsState *st, HWND page) {
+bool collectLocation(SettingsState *st, HWND page, int *failedId) {
+    *failedId = 0;
     double lat = 0, lon = 0, tz = 0;
-    if (!parseDoubleItem(page, IDC_LAT, lat)
-        || !parseDoubleItem(page, IDC_LON, lon)
-        || !parseDoubleItem(page, IDC_TZ, tz)) {
+    if (!parseDoubleItem(page, IDC_LAT, lat)) {
+        *failedId = IDC_LAT;
+    } else if (!parseDoubleItem(page, IDC_LON, lon)) {
+        *failedId = IDC_LON;
+    } else if (!parseDoubleItem(page, IDC_TZ, tz)) {
+        *failedId = IDC_TZ;
+    }
+    if (*failedId) {
         const std::wstring message = tr(
             L"Широта, долгота и часовой пояс должны быть числами.\n"
             L"Дробную часть можно отделять точкой или запятой.",
@@ -475,8 +479,10 @@ bool collectLocation(SettingsState *st, HWND page) {
                     MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0
-        || tz < -12.0 || tz > 14.0) {
+    if (lat < -90.0 || lat > 90.0) *failedId = IDC_LAT;
+    else if (lon < -180.0 || lon > 180.0) *failedId = IDC_LON;
+    else if (tz < -12.0 || tz > 14.0) *failedId = IDC_TZ;
+    if (*failedId) {
         const std::wstring message = tr(
             L"Значение вне допустимого диапазона:\n"
             L"широта от −90 до 90, долгота от −180 до 180, "
@@ -499,11 +505,17 @@ bool collectLocation(SettingsState *st, HWND page) {
     return true;
 }
 
-bool collectCalc(SettingsState *st, HWND page) {
+bool collectCalc(SettingsState *st, HWND page, int *failedId) {
+    *failedId = 0;
     double fajr = 0, isha = 0, nearest = 0;
-    if (!parseDoubleItem(page, IDC_FAJR_ANGLE, fajr)
-        || !parseDoubleItem(page, IDC_ISHA_ANGLE, isha)
-        || !parseDoubleItem(page, IDC_NEAREST_LAT, nearest)) {
+    if (!parseDoubleItem(page, IDC_FAJR_ANGLE, fajr)) {
+        *failedId = IDC_FAJR_ANGLE;
+    } else if (!parseDoubleItem(page, IDC_ISHA_ANGLE, isha)) {
+        *failedId = IDC_ISHA_ANGLE;
+    } else if (!parseDoubleItem(page, IDC_NEAREST_LAT, nearest)) {
+        *failedId = IDC_NEAREST_LAT;
+    }
+    if (*failedId) {
         const std::wstring message = tr(
             L"Углы Фаджра/Иши и широта для высоких широт должны быть числами.",
             L"Fajr/Isha angles and the high-latitude value must be numbers.");
@@ -512,20 +524,33 @@ bool collectCalc(SettingsState *st, HWND page) {
                     MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (fajr < 0.0 || fajr > 30.0 || isha < 0.0 || isha > 30.0) {
-        const std::wstring message = tr(
-            L"Углы Фаджра и Иши должны быть в пределах 0…30°.",
-            L"Fajr and Isha angles must be between 0° and 30°.");
-        MessageBoxW(page, message.c_str(),
+    if (fajr < 0.0 || fajr > 30.0) {
+        *failedId = IDC_FAJR_ANGLE;
+        MessageBoxW(page,
+                    tr(L"Углы Фаджра и Иши должны быть в пределах 0…30°.",
+                       L"Fajr and Isha angles must be between 0° and 30°.")
+                        .c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
+                    MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (isha < 0.0 || isha > 30.0) {
+        *failedId = IDC_ISHA_ANGLE;
+        MessageBoxW(page,
+                    tr(L"Углы Фаджра и Иши должны быть в пределах 0…30°.",
+                       L"Fajr and Isha angles must be between 0° and 30°.")
+                        .c_str(),
                     tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
         return false;
     }
     if (nearest < 1.0 || nearest > 90.0) {
-        const std::wstring message = tr(
-            L"Широта для правила высоких широт должна быть в пределах 1…90°.",
-            L"The high-latitude value must be between 1° and 90°.");
-        MessageBoxW(page, message.c_str(),
+        *failedId = IDC_NEAREST_LAT;
+        MessageBoxW(page,
+                    tr(L"Широта для правила высоких широт должна быть в "
+                       L"пределах 1…90°.",
+                       L"The high-latitude value must be between 1° and 90°.")
+                        .c_str(),
                     tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
         return false;
@@ -544,34 +569,24 @@ bool collectCalc(SettingsState *st, HWND page) {
     return true;
 }
 
-bool collectJournal(SettingsState *st, HWND page) {
-    int delay = 0, repeatMin = 0, repeatLimit = 0, qadaReminder = 0;
+bool collectJournal(SettingsState *st, HWND page, int *failedId) {
+    *failedId = 0;
     int historyDays = 0;
-    if (!parseIntItem(page, IDC_NOTIFY_DELAY, delay)
-        || !parseIntItem(page, IDC_REPEAT_MIN, repeatMin)
-        || !parseIntItem(page, IDC_REPEAT_LIMIT, repeatLimit)
-        || !parseIntItem(page, IDC_QADA_REMINDER, qadaReminder)
-        || !parseIntItem(page, IDC_HISTORY_DAYS, historyDays)) {
+    if (!parseIntItem(page, IDC_HISTORY_DAYS, historyDays)) {
+        *failedId = IDC_HISTORY_DAYS;
         const std::wstring message = tr(
-            L"Поля задержки и повтора напоминаний, напоминания о када и срока "
-            L"хранения должны быть целыми числами.",
-            L"Notification delay, repeat, qada reminder, and retention fields "
-            L"must be whole numbers.");
+            L"Срок хранения истории должен быть целым числом.",
+            L"The history retention period must be a whole number.");
         MessageBoxW(page, message.c_str(),
                     tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (delay < 0 || delay > 1440 || repeatMin < 0 || repeatMin > 1440
-        || repeatLimit < 0 || repeatLimit > 1000 || qadaReminder < 0
-        || qadaReminder > 3650 || historyDays < 0 || historyDays > 36500) {
+    if (historyDays < 0 || historyDays > 36500) {
+        *failedId = IDC_HISTORY_DAYS;
         const std::wstring message = tr(
-            L"Значение вне допустимого диапазона. Задержка: 0…1440 мин, "
-            L"повтор: 0…1440 мин, число повторов: 0…1000, када: 0…3650 дней, "
-            L"история: 0…36500 дней.",
-            L"Value out of range. Delay: 0–1440 min, repeat: 0–1440 min, "
-            L"repeat count: 0–1000, qada: 0–3650 days, history: "
-            L"0–36500 days.");
+            L"Срок хранения истории должен быть в пределах 0…36500 дней.",
+            L"History retention must be between 0 and 36,500 days.");
         MessageBoxW(page, message.c_str(),
                     tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
@@ -579,62 +594,114 @@ bool collectJournal(SettingsState *st, HWND page) {
     }
     st->draft.enabled = checked(page, IDC_ENABLED);
     st->draft.witr = checked(page, IDC_WITR);
-    st->draft.autoConfirm = checked(page, IDC_AUTO);
-    st->draft.notify = checked(page, IDC_NOTIFY);
     st->draft.closeToTray = checked(page, IDC_CLOSE_TRAY);
     st->draft.autostart = checked(page, IDC_AUTOSTART);
     st->draft.startMinimized = checked(page, IDC_START_MINIMIZED);
+    st->draft.historyDays = historyDays;
+    return true;
+}
+
+bool collectRemind(SettingsState *st, HWND page, int *failedId) {
+    *failedId = 0;
+    int delay = 0, repeatMin = 0, repeatLimit = 0, qadaReminder = 0;
+    if (!parseIntItem(page, IDC_NOTIFY_DELAY, delay)) {
+        *failedId = IDC_NOTIFY_DELAY;
+    } else if (!parseIntItem(page, IDC_REPEAT_MIN, repeatMin)) {
+        *failedId = IDC_REPEAT_MIN;
+    } else if (!parseIntItem(page, IDC_REPEAT_LIMIT, repeatLimit)) {
+        *failedId = IDC_REPEAT_LIMIT;
+    } else if (!parseIntItem(page, IDC_QADA_REMINDER, qadaReminder)) {
+        *failedId = IDC_QADA_REMINDER;
+    }
+    if (*failedId) {
+        const std::wstring message = tr(
+            L"Поля задержки и повтора напоминаний и напоминания о када должны "
+            L"быть целыми числами.",
+            L"Notification delay, repeat, and qada reminder fields must be "
+            L"whole numbers.");
+        MessageBoxW(page, message.c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
+                    MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (delay < 0 || delay > 1440) *failedId = IDC_NOTIFY_DELAY;
+    else if (repeatMin < 0 || repeatMin > 1440) *failedId = IDC_REPEAT_MIN;
+    else if (repeatLimit < 0 || repeatLimit > 1000) *failedId = IDC_REPEAT_LIMIT;
+    else if (qadaReminder < 0 || qadaReminder > 3650) {
+        *failedId = IDC_QADA_REMINDER;
+    }
+    if (*failedId) {
+        const std::wstring message = tr(
+            L"Значение вне допустимого диапазона. Задержка: 0…1440 мин, "
+            L"повтор: 0…1440 мин, число повторов: 0…1000, када: 0…3650 дней.",
+            L"Value out of range. Delay: 0–1440 min, repeat: 0–1440 min, "
+            L"repeat count: 0–1000, qada: 0–3650 days.");
+        MessageBoxW(page, message.c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
+                    MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    st->draft.notify = checked(page, IDC_NOTIFY);
+    st->draft.autoConfirm = checked(page, IDC_AUTO);
     st->draft.notifyOnStartup = checked(page, IDC_STARTUP_NOTIFY);
     st->draft.notifyDelayMinutes = delay;
     st->draft.repeatMinutes = repeatMin;
     st->draft.repeatLimit = repeatLimit;
     st->draft.qadaReminder = qadaReminder;
-    st->draft.historyDays = historyDays;
     return true;
 }
 
-bool collectAdjust(SettingsState *st, HWND page) {
+bool collectAdjust(SettingsState *st, HWND page, int *failedId) {
+    *failedId = 0;
     const int ids[6] = {IDC_ADJ_FAJR, IDC_ADJ_DHUHR, IDC_ADJ_ASR,
                         IDC_ADJ_MAGHRIB, IDC_ADJ_ISHA, IDC_ADJ_WITR};
     double values[6] = {};
     for (int i = 0; i < 6; ++i) {
         if (!parseDoubleItem(page, ids[i], values[i])) {
+            *failedId = ids[i];
             const std::wstring message =
                 tr(L"Все поправки должны быть числами.",
                    L"All adjustments must be numbers.");
             MessageBoxW(page, message.c_str(),
-                        tr(L"Поправки", L"Adjustments").c_str(),
+                        tr(L"Параметры", L"Settings").c_str(),
                         MB_OK | MB_ICONWARNING);
             return false;
         }
         if (values[i] < -60.0 || values[i] > 60.0) {
+            *failedId = ids[i];
             const std::wstring message =
                 tr(L"Поправки должны быть в пределах −60…60 минут.",
                    L"Adjustments must be between −60 and 60 minutes.");
             MessageBoxW(page, message.c_str(),
-                        tr(L"Поправки", L"Adjustments").c_str(),
+                        tr(L"Параметры", L"Settings").c_str(),
                         MB_OK | MB_ICONWARNING);
             return false;
         }
     }
     int dhuhr = 0, maghrib = 0;
-    if (!parseIntItem(page, IDC_DHUHR_MIN, dhuhr)
-        || !parseIntItem(page, IDC_MAGHRIB_MIN, maghrib)) {
+    if (!parseIntItem(page, IDC_DHUHR_MIN, dhuhr)) {
+        *failedId = IDC_DHUHR_MIN;
+    } else if (!parseIntItem(page, IDC_MAGHRIB_MIN, maghrib)) {
+        *failedId = IDC_MAGHRIB_MIN;
+    }
+    if (*failedId) {
         const std::wstring message = tr(
             L"Дополнительные поправки к Зухру и Магрибу должны быть целыми "
             L"числами.",
             L"Extra adjustments for Dhuhr and Maghrib must be whole numbers.");
         MessageBoxW(page, message.c_str(),
-                    tr(L"Поправки", L"Adjustments").c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (dhuhr < -60 || dhuhr > 60 || maghrib < -60 || maghrib > 60) {
+    if (dhuhr < -60 || dhuhr > 60) *failedId = IDC_DHUHR_MIN;
+    else if (maghrib < -60 || maghrib > 60) *failedId = IDC_MAGHRIB_MIN;
+    if (*failedId) {
         const std::wstring message = tr(
             L"Дополнительные поправки должны быть в пределах −60…60 минут.",
             L"Extra adjustments must be between −60 and 60 minutes.");
         MessageBoxW(page, message.c_str(),
-                    tr(L"Поправки", L"Adjustments").c_str(),
+                    tr(L"Параметры", L"Settings").c_str(),
                     MB_OK | MB_ICONWARNING);
         return false;
     }
@@ -737,14 +804,55 @@ INT_PTR CALLBACK journalPageProc(HWND dlg, UINT message, WPARAM wParam,
     auto *st = reinterpret_cast<SettingsState *>(
         GetWindowLongPtrW(dlg, DWLP_USER));
     switch (message) {
-    case WM_INITDIALOG:
+    case WM_INITDIALOG: {
         st = reinterpret_cast<SettingsState *>(lParam);
         SetWindowLongPtrW(dlg, DWLP_USER, reinterpret_cast<LONG_PTR>(st));
         localizeJournalPage(dlg);
+        HWND heading = GetDlgItem(dlg, IDC_STARTUP_HEADING);
+        if (heading) {
+            st->headingFont = derivedBoldFont(heading, 1, 1);
+            if (st->headingFont) {
+                SendMessageW(heading, WM_SETFONT,
+                             reinterpret_cast<WPARAM>(st->headingFont), TRUE);
+            }
+        }
         loadJournalPage(st, dlg);
         return TRUE;
+    }
     case WM_APP + 1:
         loadJournalPage(st, dlg);
+        return TRUE;
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (id == IDOK) {
+            PostMessageW(GetParent(GetParent(dlg)), WM_COMMAND, IDOK, 0);
+            return TRUE;
+        }
+        if (id == IDCANCEL) {
+            PostMessageW(GetParent(GetParent(dlg)), WM_COMMAND, IDCANCEL, 0);
+            return TRUE;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    return FALSE;
+}
+
+INT_PTR CALLBACK remindPageProc(HWND dlg, UINT message, WPARAM wParam,
+                                LPARAM lParam) {
+    auto *st = reinterpret_cast<SettingsState *>(
+        GetWindowLongPtrW(dlg, DWLP_USER));
+    switch (message) {
+    case WM_INITDIALOG:
+        st = reinterpret_cast<SettingsState *>(lParam);
+        SetWindowLongPtrW(dlg, DWLP_USER, reinterpret_cast<LONG_PTR>(st));
+        localizeRemindPage(dlg);
+        loadRemindPage(st, dlg);
+        return TRUE;
+    case WM_APP + 1:
+        loadRemindPage(st, dlg);
         return TRUE;
     case WM_COMMAND: {
         int id = LOWORD(wParam);
@@ -818,31 +926,34 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
         setCaption(dlg, tr(L"Параметры Salaat Journal",
                            L"Salaat Journal Settings"));
         setItemText(dlg, IDC_SET_LANGUAGE_LABEL,
-                    tr(L"Язык:", L"Language:"));
+                    tr(L"&Язык:", L"&Language:"));
         addComboItem(dlg, IDC_LANGUAGE, L"Русский");
         addComboItem(dlg, IDC_LANGUAGE, L"English");
         selectCombo(dlg, IDC_LANGUAGE, st->draft.language == "en" ? 1 : 0);
         setItemText(dlg, IDC_SET_DEFAULTS,
-                    tr(L"По умолчанию", L"Defaults"));
+                    tr(L"&По умолчанию", L"&Defaults"));
         setItemText(dlg, IDOK, tr(L"ОК", L"OK"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
-        const std::wstring titles[4] = {
+        const std::wstring titles[5] = {
             tr(L"Местоположение", L"Location"),
             tr(L"Расчёт", L"Calculation"),
-            tr(L"Журнал и напоминания", L"Journal and reminders"),
+            tr(L"Журнал", L"Journal"),
+            tr(L"Напоминания", L"Reminders"),
             tr(L"Поправки", L"Adjustments"),
         };
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 5; ++i) {
             TCITEMW item{};
             item.mask = TCIF_TEXT;
             item.pszText = const_cast<wchar_t *>(titles[i].c_str());
             TabCtrl_InsertItem(st->tab, i, &item);
         }
-        const int ids[4] = {IDD_SETTINGS_LOCATION, IDD_SETTINGS_CALC,
-                            IDD_SETTINGS_JOURNAL, IDD_SETTINGS_ADJUST};
-        const DLGPROC procs[4] = {locationPageProc, calcPageProc,
-                                  journalPageProc, adjustPageProc};
-        for (int i = 0; i < 4; ++i) {
+        const int ids[5] = {IDD_SETTINGS_LOCATION, IDD_SETTINGS_CALC,
+                            IDD_SETTINGS_JOURNAL, IDD_SETTINGS_REMIND,
+                            IDD_SETTINGS_ADJUST};
+        const DLGPROC procs[5] = {locationPageProc, calcPageProc,
+                                  journalPageProc, remindPageProc,
+                                  adjustPageProc};
+        for (int i = 0; i < 5; ++i) {
             st->pages[i] = CreateDialogParamW(
                 st->host->instance, MAKEINTRESOURCEW(ids[i]), dlg,
                 procs[i], reinterpret_cast<LPARAM>(st));
@@ -866,11 +977,30 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
         if (id == IDOK) {
             const int lang = comboSelection(dlg, IDC_LANGUAGE);
             st->draft.language = lang == 1 ? "en" : "ru";
-            bool ok = collectLocation(st, st->pages[0]);
-            if (ok) ok = collectCalc(st, st->pages[1]);
-            if (ok) ok = collectJournal(st, st->pages[2]);
-            if (ok) ok = collectAdjust(st, st->pages[3]);
-            if (!ok) return TRUE;
+            struct CollectStep {
+                bool (*fn)(SettingsState *, HWND, int *);
+                int pageIndex;
+            };
+            const CollectStep steps[5] = {
+                {collectLocation, 0}, {collectCalc, 1},
+                {collectJournal, 2}, {collectRemind, 3},
+                {collectAdjust, 4},
+            };
+            for (const CollectStep &step : steps) {
+                int failedId = 0;
+                if (!step.fn(st, st->pages[step.pageIndex], &failedId)) {
+                    showSettingsPage(st, step.pageIndex);
+                    if (failedId) {
+                        HWND field = GetDlgItem(st->pages[step.pageIndex],
+                                                failedId);
+                        if (field) {
+                            SendMessageW(field, EM_SETSEL, 0, -1);
+                            SetFocus(field);
+                        }
+                    }
+                    return TRUE;
+                }
+            }
             if ((st->draft.autostart || st->host->settings->autostart)
                 && !setAutostartEnabled(st->draft.autostart)) {
                 MessageBoxW(
@@ -879,7 +1009,7 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
                        L"Could not update Windows startup in the registry.")
                         .c_str(),
                     tr(L"Параметры", L"Settings").c_str(),
-                    MB_OK | MB_ICONWARNING);
+                    MB_OK | MB_ICONERROR);
                 return TRUE;
             }
             const AppSettings previous = *st->host->settings;
@@ -942,6 +1072,12 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
         }
         break;
     }
+    case WM_DESTROY:
+        if (st && st->headingFont) {
+            DeleteObject(st->headingFont);
+            st->headingFont = nullptr;
+        }
+        return FALSE;
     default:
         break;
     }
@@ -960,6 +1096,7 @@ struct CityDialogState {
     HWND list = nullptr;
     HWND search = nullptr;
     HWND count = nullptr;
+    HWND ok = nullptr;
 };
 
 std::wstring formatUtcOffset(double tz) {
@@ -990,6 +1127,7 @@ void fillCityList(CityDialogState *st) {
         + tr(L" из ", L" of ")
         + std::to_wstring(allCities().size());
     SetWindowTextW(st->count, count.c_str());
+    if (st->ok) EnableWindow(st->ok, FALSE);
     InvalidateRect(st->list, nullptr, TRUE);
 }
 
@@ -1005,16 +1143,17 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
             : reinterpret_cast<HINSTANCE>(
                   GetWindowLongPtrW(dlg, GWLP_HINSTANCE)));
         setCaption(dlg, tr(L"Выбор города", L"Choose a city"));
-        setItemText(dlg, IDC_CITY_PROMPT,
-                    tr(L"Поиск по стране, городу или региону (все слова должны "
-                       L"совпадать):",
-                       L"Search by country, city, or region (all words must "
-                       L"match):"));
+        setItemText(dlg, IDC_CITY_PROMPT, tr(L"&Поиск:", L"&Search:"));
+        setItemText(dlg, IDC_CITY_NOTE,
+                    tr(L"Все слова должны совпадать.",
+                       L"All words must match."));
         setItemText(dlg, IDOK, tr(L"ОК", L"OK"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
         st->list = GetDlgItem(dlg, IDC_CITY_LIST);
         st->search = GetDlgItem(dlg, IDC_CITY_SEARCH);
         st->count = GetDlgItem(dlg, IDC_CITY_COUNT);
+        st->ok = GetDlgItem(dlg, IDOK);
+        EnableWindow(st->ok, FALSE);
         ListView_SetExtendedListViewStyle(
             st->list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         auto addColumn = [st](int index, const std::wstring &title,
@@ -1036,8 +1175,8 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
 #define EM_SETCUEBANNER 0x1501
 #endif
         const std::wstring cue = tr(
-            L"Начните вводить страну, город или регион…",
-            L"Start typing a country, city, or region…");
+            L"страна, город или регион",
+            L"country, city, or region");
         SendMessageW(st->search, EM_SETCUEBANNER, TRUE,
                      reinterpret_cast<LPARAM>(cue.c_str()));
 
@@ -1049,6 +1188,7 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
                                       LVIS_SELECTED | LVIS_FOCUSED,
                                       LVIS_SELECTED | LVIS_FOCUSED);
                 ListView_EnsureVisible(st->list, static_cast<int>(i), FALSE);
+                if (st->ok) EnableWindow(st->ok, TRUE);
                 break;
             }
         }
@@ -1058,6 +1198,14 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
         if (!st) break;
         auto *header = reinterpret_cast<NMHDR *>(lParam);
         if (header->hwndFrom != st->list) break;
+        if (header->code == LVN_ITEMCHANGED) {
+            if (st->ok) {
+                const int selected =
+                    ListView_GetNextItem(st->list, -1, LVNI_SELECTED);
+                EnableWindow(st->ok, selected >= 0 ? TRUE : FALSE);
+            }
+            return TRUE;
+        }
         if (header->code == LVN_GETDISPINFOW) {
             auto *info = reinterpret_cast<NMLVDISPINFOW *>(lParam);
             if (!(info->item.mask & LVIF_TEXT)) return TRUE;
@@ -1116,7 +1264,7 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
                     tr(L"Выберите город из списка.",
                        L"Select a city from the list.").c_str(),
                     tr(L"Выбор города", L"Choose a city").c_str(),
-                    MB_OK | MB_ICONINFORMATION);
+                    MB_OK | MB_ICONWARNING);
                 return TRUE;
             }
             const City &city = *st->matches[static_cast<size_t>(selected)];
@@ -1173,14 +1321,25 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
         SetWindowLongPtrW(dlg, DWLP_USER, reinterpret_cast<LONG_PTR>(st));
         st->dlg = dlg;
         setDialogIcons(dlg, st->host->instance);
-        setCaption(dlg, tr(L"Восполнить пропущенный намаз",
-                           L"Make up a missed prayer"));
-        setItemText(dlg, IDC_QADA_PRAYER_LABEL, tr(L"Намаз:", L"Prayer:"));
-        setItemText(dlg, IDC_QADA_DATE_LABEL, tr(L"Дата:", L"Date:"));
+        setCaption(dlg, tr(L"Добавить запись када",
+                           L"Add qada record"));
+        setItemText(dlg, IDC_QADA_PRAYER_LABEL,
+                    tr(L"&Намаз:", L"&Prayer:"));
+        setItemText(dlg, IDC_QADA_DATE_LABEL, tr(L"&Дата:", L"&Date:"));
         setItemText(dlg, IDC_QADA_COUNT_LABEL,
-                    tr(L"Количество:", L"Count:"));
-        setItemText(dlg, IDOK, tr(L"Восполнить", L"Add"));
+                    tr(L"&Количество:", L"&Count:"));
+        setItemText(dlg, IDOK, tr(L"&Добавить", L"&Add"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
+        {
+            HWND countEdit = GetDlgItem(dlg, IDC_QADA_COUNT);
+            HWND countSpin = GetDlgItem(dlg, IDC_QADA_COUNT_SPIN);
+            if (countEdit && countSpin) {
+                SendMessageW(countSpin, UDM_SETBUDDY,
+                             reinterpret_cast<WPARAM>(countEdit), 0);
+                SendMessageW(countSpin, UDM_SETRANGE32, 1, 100000);
+                SendMessageW(countSpin, UDM_SETPOS32, 0, 1);
+            }
+        }
         st->prayers.clear();
         for (int i = 0; i < 6; ++i) {
             if (!st->host->journal->tracked(i)) continue;
@@ -1223,7 +1382,8 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
                 MessageBoxW(
                     dlg, tr(L"Выберите намаз и дату.",
                             L"Select a prayer and a date.").c_str(),
-                    tr(L"Восполнение", L"Make up prayer").c_str(),
+                    tr(L"Добавить запись када",
+                       L"Add qada record").c_str(),
                     MB_OK | MB_ICONWARNING);
                 return TRUE;
             }
@@ -1231,10 +1391,15 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
                 || count > 100000) {
                 MessageBoxW(
                     dlg,
-                    tr(L"Количество должно быть от 1 до 100000.",
-                       L"Count must be between 1 and 100,000.").c_str(),
-                    tr(L"Восполнение", L"Make up prayer").c_str(),
+                    tr(L"Укажите количество от 1 до 100000.",
+                       L"Enter a count between 1 and 100,000.").c_str(),
+                    tr(L"Добавить запись када",
+                       L"Add qada record").c_str(),
                     MB_OK | MB_ICONWARNING);
+                if (HWND edit = GetDlgItem(dlg, IDC_QADA_COUNT)) {
+                    SendMessageW(edit, EM_SETSEL, 0, -1);
+                    SetFocus(edit);
+                }
                 return TRUE;
             }
             CivilDate date{static_cast<int>(systime.wYear),
@@ -1243,7 +1408,8 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
             if (!validCivilDate(date)) {
                 MessageBoxW(
                     dlg, tr(L"Некорректная дата.", L"Invalid date.").c_str(),
-                    tr(L"Восполнение", L"Make up prayer").c_str(),
+                    tr(L"Добавить запись када",
+                       L"Add qada record").c_str(),
                     MB_OK | MB_ICONWARNING);
                 return TRUE;
             }
@@ -1256,7 +1422,8 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
                     message += L"\n" + st->host->journal->lastError();
                 }
                 MessageBoxW(dlg, message.c_str(),
-                            tr(L"Восполнение", L"Make up prayer").c_str(),
+                            tr(L"Добавить запись када",
+                               L"Add qada record").c_str(),
                             MB_OK | MB_ICONERROR);
                 return TRUE;
             }
@@ -1293,11 +1460,12 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
         st = reinterpret_cast<EditDialogState *>(lParam);
         SetWindowLongPtrW(dlg, DWLP_USER, reinterpret_cast<LONG_PTR>(st));
         setDialogIcons(dlg, st->host->instance);
-        setCaption(dlg, tr(L"Запись журнала", L"Journal entry"));
-        setItemText(dlg, IDC_EDIT_WINDOW_LABEL, tr(L"Окно:", L"Window:"));
+        setCaption(dlg, tr(L"Изменить запись", L"Edit entry"));
+        setItemText(dlg, IDC_EDIT_WINDOW_LABEL, tr(L"&Окно:", L"&Window:"));
         setItemText(dlg, IDC_EDIT_CONFIRMED_LABEL,
-                    tr(L"Отмечено:", L"Marked at:"));
-        setItemText(dlg, IDC_EDIT_STATUS_LABEL, tr(L"Статус:", L"Status:"));
+                    tr(L"&Отмечено:", L"&Marked at:"));
+        setItemText(dlg, IDC_EDIT_STATUS_LABEL,
+                    tr(L"&Статус:", L"&Status:"));
         setItemText(dlg, IDOK, tr(L"ОК", L"OK"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
         JournalEntry entry = st->host->journal->entry(st->entryId);
@@ -1360,7 +1528,7 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
                 }
                 MessageBoxW(
                     dlg, message.c_str(),
-                    tr(L"Запись журнала", L"Journal entry").c_str(),
+                    tr(L"Изменить запись", L"Edit entry").c_str(),
                     MB_OK | MB_ICONERROR);
             }
             return TRUE;
@@ -1407,7 +1575,7 @@ INT_PTR CALLBACK initialQadaProc(HWND dlg, UINT message, WPARAM wParam,
             IDC_INIT_WITR_LABEL,
         };
         for (int i = 0; i < 6; ++i) {
-            setItemText(dlg, labelIds[i], prayerName(i) + L":");
+            setItemText(dlg, labelIds[i], L"&" + prayerName(i) + L":");
         }
         setItemText(dlg, IDC_INIT_FORMULA,
                     tr(L"Долг када = начальный долг + пропущенные − "
@@ -1534,18 +1702,16 @@ INT_PTR CALLBACK aboutProc(HWND dlg, UINT message, WPARAM wParam,
                     tr(L"Журнал выполненных намазов, долга када и истории",
                        L"Journal of completed prayers, qada debt, and "
                        L"history"));
-        setItemText(dlg, IDC_ABOUT_OPEN_FOLDER,
-                    tr(L"Открыть папку данных", L"Open data folder"));
         setItemText(dlg, IDOK, tr(L"ОК", L"OK"));
         st->icon = reinterpret_cast<HICON>(LoadImageW(
-            st->host->instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, 48, 48,
+            st->host->instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, 32, 32,
             LR_DEFAULTCOLOR));
         if (st->icon) {
             SendDlgItemMessageW(dlg, IDC_ABOUT_ICON, STM_SETICON,
                                 reinterpret_cast<WPARAM>(st->icon), 0);
         }
         if (HWND title = GetDlgItem(dlg, IDC_ABOUT_TITLE)) {
-            st->titleFont = derivedBoldFont(title, 4, 3);
+            st->titleFont = derivedBoldFont(title, 1, 1);
             if (st->titleFont) {
                 SendMessageW(title, WM_SETFONT,
                              reinterpret_cast<WPARAM>(st->titleFont), TRUE);
@@ -1591,12 +1757,6 @@ INT_PTR CALLBACK aboutProc(HWND dlg, UINT message, WPARAM wParam,
     case WM_COMMAND: {
         if (!st) break;
         int id = LOWORD(wParam);
-        if (id == IDC_ABOUT_OPEN_FOLDER) {
-            std::wstring dir = dataDirectory();
-            ShellExecuteW(dlg, L"open", dir.c_str(), nullptr, nullptr,
-                          SW_SHOWNORMAL);
-            return TRUE;
-        }
         if (id == IDOK || id == IDCANCEL) {
             EndDialog(dlg, IDOK);
             return TRUE;
@@ -1640,7 +1800,7 @@ bool showQadaDialog(const DialogHost &host) {
             host.owner,
             tr(L"Журнал отключён в параметрах.",
                L"The journal is disabled in Settings.").c_str(),
-            tr(L"Восполнение", L"Make up prayer").c_str(),
+            tr(L"Добавить запись када", L"Add qada record").c_str(),
             MB_OK | MB_ICONINFORMATION);
         return false;
     }

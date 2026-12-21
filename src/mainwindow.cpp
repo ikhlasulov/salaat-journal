@@ -28,44 +28,6 @@ constexpr UINT TRAY_ICON_ID = 1;
 #define EM_SETCUEBANNER 0x1501
 #endif
 
-struct ToolDef {
-    int id;
-    const wchar_t *textRu;
-    const wchar_t *textEn;
-    const wchar_t *tipRu;
-    const wchar_t *tipEn;
-};
-
-const ToolDef kToolDefs[] = {
-    {IDC_BTN_CONFIRM, L"Подтвердить", L"Confirm",
-     L"Подтвердить выбранную молитву", L"Confirm the selected prayer"},
-    {IDC_BTN_SKIP, L"Пропустить", L"Skip",
-     L"Отметить выбранную молитву пропущенной",
-     L"Mark the selected prayer as skipped"},
-    {IDC_BTN_EDIT, L"Изменить", L"Edit",
-     L"Изменить выбранную запись (F2)", L"Edit the selected entry (F2)"},
-    {IDC_BTN_QADA, L"Восполнить", L"Make up",
-     L"Отметить выбранный пропущенный намаз восполненным (Ctrl+Q)",
-     L"Mark the selected missed prayer as made up (Ctrl+Q)"},
-    {IDC_BTN_DELETE, L"Удалить", L"Delete",
-     L"Удалить выбранную запись (Del)", L"Delete the selected entry (Del)"},
-    {IDC_BTN_SETTINGS, L"Параметры", L"Settings",
-     L"Параметры журнала и расчёта", L"Journal and calculation settings"},
-    {IDC_BTN_EXPORT, L"Экспорт", L"Export",
-     L"Экспортировать журнал в CSV (Ctrl+E)",
-     L"Export the journal to CSV (Ctrl+E)"},
-};
-
-std::wstring toolText(const ToolDef &def) {
-    return tr(def.textRu, def.textEn);
-}
-
-std::wstring toolTip(const ToolDef &def) {
-    return tr(def.tipRu, def.tipEn);
-}
-
-const int kToolCount = static_cast<int>(sizeof(kToolDefs) / sizeof(kToolDefs[0]));
-
 const char *const kHistoryStatuses[] = {
     "pending", "confirmed", "auto", "skipped", "missed", "made-up",
 };
@@ -118,23 +80,15 @@ std::wstring statusForDisplay(const JournalEntry &entry) {
     return statusLabel(entry.status);
 }
 
-std::wstring formatCountdown(int64_t seconds) {
+std::wstring formatDuration(int64_t seconds) {
     if (seconds < 0) seconds = 0;
     const int64_t hours = seconds / 3600;
     const int64_t minutes = (seconds % 3600) / 60;
-    const int64_t secs = seconds % 60;
-    wchar_t buffer[64];
     if (hours > 0) {
-        std::swprintf(buffer, std::size(buffer), L"%lld:%02lld:%02lld",
-                      static_cast<long long>(hours),
-                      static_cast<long long>(minutes),
-                      static_cast<long long>(secs));
-    } else {
-        std::swprintf(buffer, std::size(buffer), L"%02lld:%02lld",
-                      static_cast<long long>(minutes),
-                      static_cast<long long>(secs));
+        return std::to_wstring(hours) + tr(L" ч ", L" h ")
+            + std::to_wstring(minutes) + tr(L" мин", L" min");
     }
-    return buffer;
+    return std::to_wstring(minutes) + tr(L" мин", L" min");
 }
 
 bool parseIsoToCivil(const std::string &iso, CivilDate &date) {
@@ -158,20 +112,14 @@ int measureFontHeight(HDC dc, HFONT font) {
     return metrics.tmHeight;
 }
 
-const ToolDef *findTool(int id) {
-    for (const ToolDef &def : kToolDefs) {
-        if (def.id == id) return &def;
-    }
-    return nullptr;
-}
-
-void addListColumn(HWND list, int index, const wchar_t *title, int width) {
+void addListColumn(HWND list, int index, const wchar_t *title, int width,
+                   int fmt = LVCFMT_LEFT, int subItem = -1) {
     LVCOLUMNW column{};
     column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT | LVCF_SUBITEM;
     column.pszText = const_cast<wchar_t *>(title);
     column.cx = width;
-    column.fmt = LVCFMT_LEFT;
-    column.iSubItem = index;
+    column.fmt = fmt;
+    column.iSubItem = subItem >= 0 ? subItem : index;
     ListView_InsertColumn(list, index, &column);
 }
 
@@ -189,28 +137,36 @@ void addListRow(HWND list, int row, const std::vector<std::wstring> &values) {
     }
 }
 
-LRESULT CALLBACK pagePanelProc(HWND hwnd, UINT message, WPARAM wParam,
-                               LPARAM lParam) {
-    switch (message) {
-    case WM_ERASEBKGND: {
-        HDC dc = reinterpret_cast<HDC>(wParam);
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
-        return 1;
+int measureListColumn(HWND list, int column, HFONT font) {
+    if (!list || !font) return 0;
+    HDC dc = GetDC(list);
+    if (!dc) return 0;
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    int maxWidth = 0;
+    wchar_t buffer[512] = L"";
+    LVCOLUMNW col{};
+    col.mask = LVCF_TEXT;
+    col.pszText = buffer;
+    col.cchTextMax = static_cast<int>(std::size(buffer));
+    if (ListView_GetColumn(list, column, &col)) {
+        SIZE size{};
+        GetTextExtentPoint32W(dc, buffer, static_cast<int>(wcslen(buffer)),
+                              &size);
+        maxWidth = size.cx;
     }
-    case WM_PAINT: {
-        PAINTSTRUCT ps{};
-        HDC dc = BeginPaint(hwnd, &ps);
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        FillRect(dc, &rc, GetSysColorBrush(COLOR_WINDOW));
-        EndPaint(hwnd, &ps);
-        return 0;
+    const int rows = ListView_GetItemCount(list);
+    for (int row = 0; row < rows; ++row) {
+        buffer[0] = L'\0';
+        ListView_GetItemText(list, row, column, buffer,
+                             static_cast<int>(std::size(buffer)));
+        SIZE size{};
+        GetTextExtentPoint32W(dc, buffer, static_cast<int>(wcslen(buffer)),
+                              &size);
+        maxWidth = std::max(maxWidth, static_cast<int>(size.cx));
     }
-    default:
-        return DefWindowProcW(hwnd, message, wParam, lParam);
-    }
+    SelectObject(dc, oldFont);
+    ReleaseDC(list, dc);
+    return maxWidth;
 }
 
 void clearList(HWND list) {
@@ -281,15 +237,6 @@ bool MainWindow::create(int showCommand) {
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
     }
-
-    WNDCLASSEXW panelClass{};
-    panelClass.cbSize = sizeof(panelClass);
-    panelClass.style = CS_HREDRAW | CS_VREDRAW;
-    panelClass.lpfnWndProc = &pagePanelProc;
-    panelClass.hInstance = m_instance;
-    panelClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    panelClass.lpszClassName = L"SalaatJournalPagePanel";
-    RegisterClassExW(&panelClass);
 
     HMENU menu = buildMenu();
 
@@ -385,7 +332,6 @@ bool MainWindow::onCreate() {
     createControls();
     applyFonts();
     applyLocalization();
-    configureActionBar();
     updateTabVisibility();
 
     m_nid.cbSize = sizeof(m_nid);
@@ -416,11 +362,13 @@ void MainWindow::onDestroy() {
         Shell_NotifyIconW(NIM_DELETE, &m_nid);
         m_trayAdded = false;
     }
+    if (m_boldFont && m_boldFont != m_font) DeleteObject(m_boldFont);
     if (m_font
         && reinterpret_cast<HGDIOBJ>(m_font) != GetStockObject(DEFAULT_GUI_FONT)) {
         DeleteObject(m_font);
     }
     m_font = nullptr;
+    m_boldFont = nullptr;
     m_hwnd = nullptr;
     m_menu = nullptr;
 }
@@ -450,52 +398,52 @@ HMENU MainWindow::buildMenu() const {
         return sub;
     };
 
-    HMENU journal = addSubmenu(tr(L"Журнал", L"Journal"));
+    HMENU journal = addSubmenu(tr(L"&Журнал", L"&Journal"));
     append(journal, MF_STRING, IDM_CONFIRM,
-           tr(L"Подтвердить", L"Confirm"));
-    append(journal, MF_STRING, IDM_SKIP, tr(L"Пропустить", L"Skip"));
+           tr(L"П&одтвердить", L"&Confirm"));
+    append(journal, MF_STRING, IDM_SKIP, tr(L"&Пропустить", L"&Skip"));
     append(journal, MF_SEPARATOR, 0, L"");
     append(journal, MF_STRING, IDM_MAKE_UP,
-           tr(L"Восполнить выбранный намаз",
-              L"Mark selected prayer as made up"));
+           tr(L"Восполнить &выбранный намаз\tCtrl+Q",
+              L"&Mark selected prayer as made up\tCtrl+Q"));
     append(journal, MF_STRING, IDM_QADA,
-           tr(L"Добавить запись када…",
-              L"Add a qada record…"));
+           tr(L"&Добавить запись када…", L"&Add a qada record…"));
     append(journal, MF_STRING, IDM_INITIAL_QADA,
-           tr(L"Начальный долг када…", L"Initial qada debt…"));
+           tr(L"&Начальный долг када…", L"&Initial qada debt…"));
     append(journal, MF_SEPARATOR, 0, L"");
     append(journal, MF_STRING, IDM_EXPORT,
-           tr(L"Экспорт в CSV…", L"Export to CSV…"));
+           tr(L"&Экспорт в CSV…\tCtrl+E", L"&Export to CSV…\tCtrl+E"));
     append(journal, MF_STRING, IDM_PRUNE,
-           tr(L"Удалить старые записи…", L"Delete old records…"));
+           tr(L"&Удалить старые записи…", L"&Delete old records…"));
     append(journal, MF_SEPARATOR, 0, L"");
-    append(journal, MF_STRING, IDM_EXIT, tr(L"Выход", L"Exit"));
+    append(journal, MF_STRING, IDM_EXIT, tr(L"В&ыход", L"E&xit"));
 
-    HMENU edit = addSubmenu(tr(L"Правка", L"Edit"));
+    HMENU edit = addSubmenu(tr(L"&Правка", L"&Edit"));
     append(edit, MF_STRING, IDM_EDIT,
-           tr(L"Изменить запись…", L"Edit entry…"));
+           tr(L"&Изменить запись…\tF2", L"&Edit entry…\tF2"));
     append(edit, MF_STRING, IDM_DELETE,
-           tr(L"Удалить запись", L"Delete entry"));
+           tr(L"&Удалить запись\tDel", L"&Delete entry\tDel"));
     append(edit, MF_SEPARATOR, 0, L"");
-    append(edit, MF_STRING, IDM_SEARCH, tr(L"Поиск", L"Search"));
+    append(edit, MF_STRING, IDM_SEARCH, tr(L"&Найти\tCtrl+F", L"&Search\tCtrl+F"));
     append(edit, MF_STRING, IDM_REFRESH,
-           tr(L"Обновить", L"Refresh"));
+           tr(L"О&бновить\tF5", L"&Refresh\tF5"));
 
-    HMENU view = addSubmenu(tr(L"Вид", L"View"));
-    append(view, MF_STRING, IDM_TAB_TODAY, tr(L"Сегодня", L"Today"));
-    append(view, MF_STRING, IDM_TAB_HISTORY, tr(L"История", L"History"));
-    append(view, MF_STRING, IDM_TAB_SUMMARY, tr(L"Сводка", L"Summary"));
+    HMENU view = addSubmenu(tr(L"&Вид", L"&View"));
+    append(view, MF_STRING, IDM_TAB_TODAY, tr(L"&Сегодня\tCtrl+1", L"&Today\tCtrl+1"));
+    append(view, MF_STRING, IDM_TAB_HISTORY, tr(L"&История\tCtrl+2", L"&History\tCtrl+2"));
+    append(view, MF_STRING, IDM_TAB_SUMMARY, tr(L"С&водка\tCtrl+3", L"&Summary\tCtrl+3"));
 
-    HMENU tools = addSubmenu(tr(L"Сервис", L"Tools"));
+    HMENU tools = addSubmenu(tr(L"&Сервис", L"&Tools"));
     append(tools, MF_STRING, IDM_SETTINGS,
-           tr(L"Параметры…", L"Settings…"));
-    append(tools, MF_STRING, IDM_PICK_CITY,
-           tr(L"Выбрать город…", L"Choose city…"));
-    append(tools, MF_STRING, IDM_OPEN_DATA,
-           tr(L"Открыть папку данных", L"Open data folder"));
+           tr(L"&Параметры…", L"&Settings…"));
     append(tools, MF_SEPARATOR, 0, L"");
-    append(tools, MF_STRING, IDM_ABOUT,
-           tr(L"О программе Salaat Journal", L"About Salaat Journal"));
+    append(tools, MF_STRING, IDM_OPEN_DATA,
+           tr(L"О&ткрыть папку данных", L"&Open data folder"));
+
+    HMENU help = addSubmenu(tr(L"С&правка", L"&Help"));
+    append(help, MF_STRING, IDM_ABOUT,
+           tr(L"&О программе Salaat Journal\tF1",
+              L"&About Salaat Journal\tF1"));
     return menu;
 }
 
@@ -510,8 +458,23 @@ void MainWindow::applyLocalization() {
         DrawMenuBar(m_hwnd);
     }
 
-    for (const ToolDef &def : kToolDefs) {
-        setControlText(buttonForCommand(def.id), toolText(def));
+    if (m_btnConfirm) {
+        setControlText(m_btnConfirm, tr(L"Подтвердить", L"Confirm"));
+    }
+    if (m_btnSkip) {
+        setControlText(m_btnSkip, tr(L"Пропустить", L"Skip"));
+    }
+    if (m_btnTodayEdit) {
+        setControlText(m_btnTodayEdit, tr(L"Изменить…", L"Edit…"));
+    }
+    if (m_btnHistoryEdit) {
+        setControlText(m_btnHistoryEdit, tr(L"Изменить…", L"Edit…"));
+    }
+    if (m_btnQada) {
+        setControlText(m_btnQada, tr(L"Восполнить", L"Make up"));
+    }
+    if (m_btnDelete) {
+        setControlText(m_btnDelete, tr(L"Удалить", L"Delete"));
     }
 
     if (m_tab) {
@@ -570,48 +533,39 @@ void MainWindow::applyLocalization() {
         tr(L"365 дней", L"365 days"),
     });
 
-    setControlText(m_summaryStatsGroup,
+    setControlText(m_summaryStatsTitle,
                    tr(L"Общие показатели", L"Overall statistics"));
-    setControlText(m_summaryDebtGroup,
+    setControlText(m_summaryDebtTitle,
                    tr(L"Долг када по намазам", L"Qada debt by prayer"));
-    setControlText(m_summaryTodayGroup, tr(L"Сегодня", L"Today"));
+    setControlText(m_summaryTodayTitle, tr(L"Сегодня", L"Today"));
     m_lastTrayTip.clear();
+    updateTodayHeader();
+    updateButtons();
+    updateStatusBar();
 }
 
 void MainWindow::updateMinTrackSize() {
-    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
+    m_minTrackWidth = sx(760);
     m_minTrackHeight = sx(460);
 }
 
 void MainWindow::createControls() {
-    auto createButton = [this](int id, const wchar_t *text) {
+    auto createButton = [this](int id, const wchar_t *text,
+                               bool defaultButton = false) {
         return CreateWindowExW(
             0, L"BUTTON", text,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS
-                | BS_PUSHBUTTON,
+                | (defaultButton ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON),
             0, 0, 0, 0, m_hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), m_instance,
             nullptr);
     };
-    auto createToolButton = [this, &createButton](const ToolDef &def) {
-        const std::wstring text = toolText(def);
-        return createButton(def.id, text.c_str());
+    auto createStatic = [this](const wchar_t *text, DWORD style) {
+        return CreateWindowExW(
+            0, L"STATIC", text,
+            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 0, 0, 0, 0,
+            m_hwnd, nullptr, m_instance, nullptr);
     };
-    m_btnConfirm = createToolButton(kToolDefs[0]);
-    m_btnSkip = createToolButton(kToolDefs[1]);
-    m_btnEdit = createToolButton(kToolDefs[2]);
-    m_btnQada = createToolButton(kToolDefs[3]);
-    m_btnDelete = createToolButton(kToolDefs[4]);
-    m_btnSettings = createToolButton(kToolDefs[5]);
-    m_btnExport = createToolButton(kToolDefs[6]);
-    m_toolbarSeparator = CreateWindowExW(
-        0, L"STATIC", L"",
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_ETCHEDVERT,
-        0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
-    m_toolbarDivider = CreateWindowExW(
-        0, L"STATIC", L"",
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_ETCHEDHORZ,
-        0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
 
     m_tab = CreateWindowExW(
         0, WC_TABCONTROLW, L"",
@@ -632,19 +586,20 @@ void MainWindow::createControls() {
     }
     TabCtrl_SetCurSel(m_tab, m_tabIndex);
 
-    // Opaque page background between the tab control and page controls.
-    m_pagePanel = CreateWindowExW(
-        0, L"SalaatJournalPagePanel", L"",
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
+    // Empty standard static keeps the page surface in the system dialog face
+    // colour; it sits right above the tab control and below page controls.
+    m_tabBack = CreateWindowExW(
+        0, L"STATIC", L"",
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_LEFT | SS_NOPREFIX,
         0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
+    if (m_tabBack && m_tab) {
+        SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(m_tabBack, m_tab, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 
     // Today page ------------------------------------------------------------
-    auto createStatic = [this](const wchar_t *text, DWORD style) {
-        return CreateWindowExW(
-            0, L"STATIC", text,
-            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | style, 0, 0, 0, 0,
-            m_hwnd, nullptr, m_instance, nullptr);
-    };
     m_todayPrimary = createStatic(
         L"", SS_LEFT | SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS);
     m_todaySecondary = createStatic(
@@ -655,14 +610,6 @@ void MainWindow::createControls() {
         L"", SS_RIGHT | SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS);
     m_todayLocation = createStatic(
         L"", SS_RIGHT | SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS);
-    m_todayProgress = CreateWindowExW(
-        0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS
-            | PBS_SMOOTH,
-        0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
-    if (m_todayProgress) {
-        SendMessageW(m_todayProgress, PBM_SETRANGE32, 0, 1000);
-        SendMessageW(m_todayProgress, PBM_SETPOS, 0, 0);
-    }
     m_todaySeparator = createStatic(L"", SS_ETCHEDHORZ);
     m_listToday = CreateWindowExW(
         WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
@@ -673,17 +620,18 @@ void MainWindow::createControls() {
         m_instance, nullptr);
     ListView_SetExtendedListViewStyle(
         m_listToday, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    m_btnConfirm = createButton(IDC_BTN_CONFIRM, tr(L"Подтвердить", L"Confirm").c_str(), true);
+    m_btnSkip = createButton(IDC_BTN_SKIP, tr(L"Пропустить", L"Skip").c_str());
+    m_btnTodayEdit =
+        createButton(IDC_BTN_TODAY_EDIT, tr(L"Изменить…", L"Edit…").c_str());
 
     // History page ----------------------------------------------------------
-    m_histSearchLabel =
-        createStatic(tr(L"Поиск:", L"Search:").c_str(),
-                     SS_LEFT | SS_CENTERIMAGE);
-    m_histStatusLabel =
-        createStatic(tr(L"Статус:", L"Status:").c_str(),
-                     SS_LEFT | SS_CENTERIMAGE);
-    m_histPeriodLabel =
-        createStatic(tr(L"Период:", L"Period:").c_str(),
-                     SS_LEFT | SS_CENTERIMAGE);
+    m_histSearchLabel = createStatic(
+        tr(L"Поиск:", L"Search:").c_str(), SS_LEFT | SS_CENTERIMAGE);
+    m_histStatusLabel = createStatic(
+        tr(L"Статус:", L"Status:").c_str(), SS_LEFT | SS_CENTERIMAGE);
+    m_histPeriodLabel = createStatic(
+        tr(L"Период:", L"Period:").c_str(), SS_LEFT | SS_CENTERIMAGE);
     m_histSearch = CreateWindowExW(
         WS_EX_CLIENTEDGE, L"EDIT", L"",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | ES_AUTOHSCROLL,
@@ -704,7 +652,6 @@ void MainWindow::createControls() {
         0, 0, 0, 0, m_hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_HIST_STATUS)),
         m_instance, nullptr);
-
     m_histPeriod = CreateWindowExW(
         WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WS_VSCROLL
@@ -712,8 +659,6 @@ void MainWindow::createControls() {
         0, 0, 0, 0, m_hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_HIST_PERIOD)),
         m_instance, nullptr);
-
-    m_histCount = createStatic(L"", SS_RIGHT | SS_NOPREFIX | SS_CENTERIMAGE);
     m_listHistory = CreateWindowExW(
         WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
         WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | LVS_REPORT
@@ -723,26 +668,21 @@ void MainWindow::createControls() {
         m_instance, nullptr);
     ListView_SetExtendedListViewStyle(
         m_listHistory, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    m_btnHistoryEdit =
+        createButton(IDC_BTN_EDIT, tr(L"Изменить…", L"Edit…").c_str(), true);
+    m_btnQada =
+        createButton(IDC_BTN_QADA, tr(L"Восполнить", L"Make up").c_str());
+    m_btnDelete = createButton(IDC_BTN_DELETE, tr(L"Удалить", L"Delete").c_str());
 
     // Summary page ----------------------------------------------------------
-    auto createGroup = [this](const wchar_t *text) {
-        return CreateWindowExW(
-            0, L"BUTTON", text,
-            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 0, 0, 0, 0,
-            m_hwnd, nullptr, m_instance, nullptr);
-    };
-    m_summaryStatsGroup =
-        createGroup(tr(L"Общие показатели", L"Overall statistics").c_str());
-    m_summaryDebtGroup =
-        createGroup(tr(L"Долг када по намазам", L"Qada debt by prayer").c_str());
-    m_summaryTodayGroup =
-        createGroup(tr(L"Сегодня", L"Today").c_str());
-
+    m_summaryStatsTitle = createStatic(L"", SS_LEFT | SS_CENTERIMAGE);
+    m_summaryDebtTitle = createStatic(L"", SS_LEFT | SS_CENTERIMAGE);
+    m_summaryTodayTitle = createStatic(L"", SS_LEFT | SS_CENTERIMAGE);
     auto createSummaryList = [this](int id) {
         HWND list = CreateWindowExW(
             WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | LVS_REPORT
-                | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                | LVS_SINGLESEL,
             0, 0, 0, 0, m_hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), m_instance,
             nullptr);
@@ -760,23 +700,29 @@ void MainWindow::createControls() {
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_STATUS)), m_instance,
         nullptr);
 
-    // Ensure the summary lists stay above their group boxes so they remain
-    // visible and clickable, then keep the tab control at the very bottom.
-    for (HWND list : {m_summaryStats, m_summaryDebt, m_summaryToday}) {
-        if (list) {
-            SetWindowPos(list, HWND_TOP, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-    }
+    // Explicit z-order: tab control at the bottom, the grey page background
+    // right above it, and every page control above the background.
     if (m_tab) {
-        // Top to bottom: page controls, opaque page panel, tab control.
-        if (m_pagePanel) {
-            SetWindowPos(m_pagePanel, HWND_BOTTOM, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            SetWindowPos(m_tab, m_pagePanel, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        } else {
-            SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
+        SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    if (m_tabBack) {
+        SetWindowPos(m_tabBack, m_tab, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    HWND pageControls[] = {
+        m_todayPrimary, m_todaySecondary, m_todayDate, m_todayHijri,
+        m_todayLocation, m_todaySeparator, m_listToday, m_btnConfirm,
+        m_btnSkip, m_btnTodayEdit,
+        m_histSearchLabel, m_histStatusLabel, m_histPeriodLabel, m_histSearch,
+        m_histStatus, m_histPeriod, m_listHistory, m_btnHistoryEdit,
+        m_btnQada, m_btnDelete,
+        m_summaryStatsTitle, m_summaryStats, m_summaryDebtTitle,
+        m_summaryDebt, m_summaryTodayTitle, m_summaryToday,
+    };
+    for (HWND control : pageControls) {
+        if (control) {
+            SetWindowPos(control, HWND_TOP, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
@@ -784,26 +730,32 @@ void MainWindow::createControls() {
 
 void MainWindow::applyFonts() {
     HFONT baseFont = nullptr;
+    LOGFONTW baseLog{};
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);
     if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(metrics),
                               &metrics, 0)) {
         baseFont = CreateFontIndirectW(&metrics.lfMessageFont);
+        baseLog = metrics.lfMessageFont;
     }
     if (!baseFont) {
         baseFont = reinterpret_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        GetObjectW(baseFont, sizeof(baseLog), &baseLog);
     }
     m_font = baseFont;
+    LOGFONTW boldLog = baseLog;
+    boldLog.lfWeight = FW_BOLD;
+    m_boldFont = CreateFontIndirectW(&boldLog);
+    if (!m_boldFont) m_boldFont = m_font;
 
     HWND controls[] = {
-        m_btnConfirm, m_btnSkip, m_btnEdit, m_btnQada, m_btnDelete,
-        m_btnSettings, m_btnExport, m_toolbarSeparator, m_toolbarDivider,
         m_tab, m_status,
-        m_todayPrimary, m_todaySecondary, m_todayDate, m_todayHijri,
-        m_todayLocation, m_todayProgress, m_todaySeparator, m_listToday,
+        m_todaySecondary, m_todayDate, m_todayHijri, m_todayLocation,
+        m_todaySeparator, m_listToday, m_btnConfirm, m_btnSkip,
+        m_btnTodayEdit,
         m_histSearchLabel, m_histStatusLabel, m_histPeriodLabel, m_histSearch,
-        m_histStatus, m_histPeriod, m_histCount, m_listHistory,
-        m_summaryStatsGroup, m_summaryDebtGroup, m_summaryTodayGroup,
+        m_histStatus, m_histPeriod, m_listHistory, m_btnHistoryEdit,
+        m_btnQada, m_btnDelete,
         m_summaryStats, m_summaryDebt, m_summaryToday,
     };
     for (HWND control : controls) {
@@ -812,49 +764,15 @@ void MainWindow::applyFonts() {
                          TRUE);
         }
     }
-}
-
-void MainWindow::configureActionBar() {
-    HDC dc = GetDC(m_hwnd);
-    const int fontHeight = dc ? measureFontHeight(dc, m_font) : sx(15);
-    m_buttonHeight = std::max(sx(23), fontHeight + sx(9));
-
-    m_buttonX.clear();
-    m_buttonWidths.clear();
-    int x = sx(8);
-    m_toolbarSeparatorX = 0;
-    for (int i = 0; i < kToolCount; ++i) {
-        if (i == 5) {
-            x += sx(4);
-            m_toolbarSeparatorX = x;
-            x += sx(2) + sx(4);
-        } else if (i > 0) {
-            x += sx(4);
+    HWND boldControls[] = {
+        m_todayPrimary, m_summaryStatsTitle, m_summaryDebtTitle,
+        m_summaryTodayTitle,
+    };
+    for (HWND control : boldControls) {
+        if (control) {
+            SendMessageW(control, WM_SETFONT,
+                         reinterpret_cast<WPARAM>(m_boldFont), TRUE);
         }
-        const int textWidth = dc
-            ? measureTextWidth(dc, m_font, toolText(kToolDefs[i])) : sx(60);
-        const int width = std::max(sx(76), textWidth + sx(24));
-        m_buttonX.push_back(x);
-        m_buttonWidths.push_back(width);
-        x += width;
-    }
-    if (dc) ReleaseDC(m_hwnd, dc);
-    m_toolbarNaturalWidth = x + sx(8);
-    const int dividerY = sx(4) + m_buttonHeight + sx(4);
-    m_toolbarHeight = dividerY + sx(2) + sx(3);
-    updateMinTrackSize();
-}
-
-HWND MainWindow::buttonForCommand(int id) const {
-    switch (id) {
-    case IDC_BTN_CONFIRM: return m_btnConfirm;
-    case IDC_BTN_SKIP: return m_btnSkip;
-    case IDC_BTN_EDIT: return m_btnEdit;
-    case IDC_BTN_QADA: return m_btnQada;
-    case IDC_BTN_DELETE: return m_btnDelete;
-    case IDC_BTN_SETTINGS: return m_btnSettings;
-    case IDC_BTN_EXPORT: return m_btnExport;
-    default: return nullptr;
     }
 }
 
@@ -863,34 +781,38 @@ void MainWindow::updateTabVisibility() {
     const bool history = m_tabIndex == 1;
     const bool summary = m_tabIndex == 2;
 
-    ShowWindow(m_todayPrimary, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_todaySecondary, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_todayDate, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_todayHijri, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_todayLocation, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_todaySeparator, today ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_listToday, today ? SW_SHOW : SW_HIDE);
-    if (today) {
-        updateTodayHeader();
-    } else {
-        ShowWindow(m_todayProgress, SW_HIDE);
-    }
+    auto show = [](HWND control, bool visible) {
+        if (control) ShowWindow(control, visible ? SW_SHOW : SW_HIDE);
+    };
+    show(m_todayPrimary, today);
+    show(m_todaySecondary, today);
+    show(m_todayDate, today);
+    show(m_todayHijri, today);
+    show(m_todayLocation, today);
+    show(m_todaySeparator, today);
+    show(m_listToday, today);
+    show(m_btnConfirm, today);
+    show(m_btnSkip, today);
+    show(m_btnTodayEdit, today);
+    if (today) updateTodayHeader();
 
-    ShowWindow(m_histSearchLabel, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histStatusLabel, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histPeriodLabel, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histSearch, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histStatus, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histPeriod, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_histCount, history ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_listHistory, history ? SW_SHOW : SW_HIDE);
+    show(m_histSearchLabel, history);
+    show(m_histStatusLabel, history);
+    show(m_histPeriodLabel, history);
+    show(m_histSearch, history);
+    show(m_histStatus, history);
+    show(m_histPeriod, history);
+    show(m_listHistory, history);
+    show(m_btnHistoryEdit, history);
+    show(m_btnQada, history);
+    show(m_btnDelete, history);
 
-    ShowWindow(m_summaryStatsGroup, summary ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_summaryStats, summary ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_summaryDebtGroup, summary ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_summaryDebt, summary ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_summaryTodayGroup, summary ? SW_SHOW : SW_HIDE);
-    ShowWindow(m_summaryToday, summary ? SW_SHOW : SW_HIDE);
+    show(m_summaryStatsTitle, summary);
+    show(m_summaryStats, summary);
+    show(m_summaryDebtTitle, summary);
+    show(m_summaryDebt, summary);
+    show(m_summaryTodayTitle, summary);
+    show(m_summaryToday, summary);
 }
 
 void MainWindow::layout() {
@@ -906,55 +828,54 @@ void MainWindow::layout() {
     int statusHeight = statusRect.bottom - statusRect.top;
     if (statusHeight <= 0) statusHeight = sx(24);
     MoveWindow(m_status, 0, height - statusHeight, width, statusHeight, TRUE);
-
-    const int actionTop = sx(4);
-    for (int i = 0; i < kToolCount; ++i) {
-        HWND button = buttonForCommand(kToolDefs[i].id);
-        if (button && i < static_cast<int>(m_buttonX.size())
-            && i < static_cast<int>(m_buttonWidths.size())) {
-            MoveWindow(button, m_buttonX[static_cast<size_t>(i)], actionTop,
-                       m_buttonWidths[static_cast<size_t>(i)], m_buttonHeight,
-                       TRUE);
-        }
-    }
-    if (m_toolbarSeparator) {
-        MoveWindow(m_toolbarSeparator, m_toolbarSeparatorX,
-                   actionTop + sx(3), sx(2),
-                   std::max(sx(8), m_buttonHeight - sx(6)), TRUE);
-    }
-    if (m_toolbarDivider) {
-        MoveWindow(m_toolbarDivider, 0,
-                   actionTop + m_buttonHeight + sx(4), width, sx(2), TRUE);
+    {
+        HDC sdc = GetDC(m_hwnd);
+        std::wstring sample = tr(L"Долг када: 99999", L"Qada debt: 99999");
+        const int rightW = std::max(
+            sx(120),
+            (sdc && m_font ? measureTextWidth(sdc, m_font, sample) : sx(120))
+                + sx(24));
+        if (sdc) ReleaseDC(m_hwnd, sdc);
+        int parts[2] = {std::max(sx(80), width - rightW), -1};
+        SendMessageW(m_status, SB_SETPARTS, 2, reinterpret_cast<LPARAM>(parts));
     }
 
-    const int tabX = sx(8);
-    const int tabY = m_toolbarHeight + sx(4);
+    const int tabX = sx(11);
+    const int tabY = sx(9);
     const int tabW = std::max(sx(100), width - tabX * 2);
     const int tabH =
-        std::max(sx(100), height - statusHeight - tabY - sx(4));
+        std::max(sx(100), height - statusHeight - tabY - sx(9));
     MoveWindow(m_tab, tabX, tabY, tabW, tabH, TRUE);
+    if (m_tabBack) {
+        RECT firstTab{};
+        TabCtrl_GetItemRect(m_tab, 0, &firstTab);
+        POINT tl{0, firstTab.bottom};
+        POINT br{tabW, tabH};
+        MapWindowPoints(m_tab, m_hwnd, &tl, 1);
+        MapWindowPoints(m_tab, m_hwnd, &br, 1);
+        MoveWindow(m_tabBack, tl.x, tl.y, std::max(1, static_cast<int>(br.x - tl.x)),
+                   std::max(1, static_cast<int>(br.y - tl.y)), TRUE);
+    }
 
     RECT content{0, 0, tabW, tabH};
     TabCtrl_AdjustRect(m_tab, FALSE, &content);
     POINT origin{content.left, content.top};
     MapWindowPoints(m_tab, m_hwnd, &origin, 1);
-    const int cx = origin.x;
-    const int cy = origin.y;
     const int cw =
         std::max(sx(50), static_cast<int>(content.right - content.left));
     const int ch =
         std::max(sx(50), static_cast<int>(content.bottom - content.top));
+    const int pad = sx(11);
+    const RECT inner{origin.x + pad, origin.y + pad,
+                     origin.x + cw - pad, origin.y + ch - pad};
 
-    if (m_pagePanel) {
-        MoveWindow(m_pagePanel, cx, cy, cw, ch, TRUE);
-    }
-
-    layoutToday(RECT{cx, cy, cx + cw, cy + ch});
-    layoutHistory(RECT{cx, cy, cx + cw, cy + ch});
-    layoutSummary(RECT{cx, cy, cx + cw, cy + ch});
+    layoutToday(inner);
+    layoutHistory(inner);
+    layoutSummary(inner);
     updateColumnWidths();
 
-    m_minTrackWidth = std::max(sx(760), m_toolbarNaturalWidth + sx(24));
+    m_minTrackWidth = sx(760);
+    m_minTrackHeight = sx(460);
 }
 
 void MainWindow::layoutToday(const RECT &inner) {
@@ -966,50 +887,66 @@ void MainWindow::layoutToday(const RECT &inner) {
 
     HDC dc = GetDC(m_hwnd);
     const int fontHeight = dc ? measureFontHeight(dc, m_font) : sx(15);
-    if (dc) ReleaseDC(m_hwnd, dc);
-
-    const int pad = sx(8);
-    const int left = x + pad;
-    const int right = x + w - pad;
     const int lineH = std::max(sx(18), fontHeight + sx(4));
+    const int gap = sx(11);
     const int rightW =
-        std::clamp(static_cast<int>(w * 38 / 100), sx(250), sx(430));
-    const int leftW = std::max(sx(180), right - left - rightW - sx(16));
+        std::clamp(static_cast<int>(w * 42 / 100), sx(260), sx(380));
+    const int leftW = std::max(sx(160), w - rightW - gap);
 
-    const int top = y + sx(6);
-    MoveWindow(m_todayPrimary, left, top, leftW, lineH, TRUE);
-    MoveWindow(m_todayDate, right - rightW, top, rightW, lineH, TRUE);
-
-    const int row2 = top + lineH + sx(2);
-    MoveWindow(m_todaySecondary, left, row2, leftW, lineH, TRUE);
-    MoveWindow(m_todayHijri, right - rightW, row2, rightW, lineH, TRUE);
-
-    const int row3 = row2 + lineH + sx(5);
-    const int progressH = sx(14);
-    MoveWindow(m_todayProgress, left, row3 + (lineH - progressH) / 2,
-               std::min(sx(280), leftW), progressH, TRUE);
-    MoveWindow(m_todayLocation, right - rightW, row3, rightW, lineH, TRUE);
-
-    const int separatorY = row3 + lineH + sx(6);
-    MoveWindow(m_todaySeparator, x + pad, separatorY, w - pad * 2, sx(2),
-               TRUE);
-    const int listTop = separatorY + sx(7);
-    const int available = std::max(sx(60), y + h - listTop);
-    const int rowCount = m_listToday ? ListView_GetItemCount(m_listToday) : 0;
-    const int rowHeight = std::max(sx(18), fontHeight + sx(7));
-    int headerHeight = sx(25);
-    HWND header = m_listToday ? ListView_GetHeader(m_listToday) : nullptr;
-    if (header) {
-        RECT headerRect{};
-        if (GetWindowRect(header, &headerRect)) {
-            headerHeight = std::max(sx(20),
-                                    static_cast<int>(headerRect.bottom
-                                                     - headerRect.top));
-        }
+    if (m_todayPrimary) {
+        MoveWindow(m_todayPrimary, x, y, leftW, lineH, TRUE);
     }
-    const int needed = headerHeight + rowCount * rowHeight + sx(4);
-    const int listHeight = std::clamp(needed, sx(64), available);
-    MoveWindow(m_listToday, x, listTop, w, listHeight, TRUE);
+    if (m_todayDate) {
+        MoveWindow(m_todayDate, x + w - rightW, y, rightW, lineH, TRUE);
+    }
+    const int row2 = y + lineH + sx(2);
+    if (m_todaySecondary) {
+        MoveWindow(m_todaySecondary, x, row2, leftW, lineH, TRUE);
+    }
+    if (m_todayHijri) {
+        MoveWindow(m_todayHijri, x + w - rightW, row2, rightW, lineH, TRUE);
+    }
+    const int row3 = row2 + lineH + sx(2);
+    if (m_todayLocation) {
+        MoveWindow(m_todayLocation, x + w - rightW, row3, rightW, lineH, TRUE);
+    }
+    const int separatorY = row3 + lineH + gap;
+    if (m_todaySeparator) {
+        MoveWindow(m_todaySeparator, x, separatorY, w, sx(2), TRUE);
+    }
+
+    const int btnH = std::max(sx(23), fontHeight + sx(6));
+    int btnTextW = sx(70);
+    if (dc) {
+        btnTextW = std::max(
+            {measureTextWidth(dc, m_font, tr(L"Подтвердить", L"Confirm")),
+             measureTextWidth(dc, m_font, tr(L"Пропустить", L"Skip")),
+             measureTextWidth(dc, m_font, tr(L"Изменить…", L"Edit…"))});
+    }
+    if (dc) ReleaseDC(m_hwnd, dc);
+    const int btnW = std::max(sx(75), btnTextW + sx(24));
+    const int btnGap = sx(7);
+    const int buttonY = inner.bottom - btnH;
+    const int totalW = btnW * 3 + btnGap * 2;
+    const int startX = x + w - totalW;
+    if (m_btnConfirm) {
+        MoveWindow(m_btnConfirm, startX, buttonY, btnW, btnH, TRUE);
+    }
+    if (m_btnSkip) {
+        MoveWindow(m_btnSkip, startX + btnW + btnGap, buttonY, btnW, btnH,
+                   TRUE);
+    }
+    if (m_btnTodayEdit) {
+        MoveWindow(m_btnTodayEdit, startX + 2 * (btnW + btnGap), buttonY, btnW,
+                   btnH, TRUE);
+    }
+
+    const int listTop = separatorY + sx(2) + sx(7);
+    const int listBottom = buttonY - gap;
+    if (m_listToday) {
+        MoveWindow(m_listToday, x, listTop, w,
+                   std::max(sx(60), listBottom - listTop), TRUE);
+    }
 }
 
 void MainWindow::layoutHistory(const RECT &inner) {
@@ -1021,111 +958,277 @@ void MainWindow::layoutHistory(const RECT &inner) {
 
     HDC dc = GetDC(m_hwnd);
     const int fontHeight = dc ? measureFontHeight(dc, m_font) : sx(15);
-    const int searchLabelW = dc
-        ? measureTextWidth(dc, m_font, tr(L"Поиск:", L"Search:")) + sx(6)
-        : sx(42);
-    const int statusLabelW = dc
-        ? measureTextWidth(dc, m_font, tr(L"Статус:", L"Status:")) + sx(6)
-        : sx(48);
-    const int periodLabelW = dc
-        ? measureTextWidth(dc, m_font, tr(L"Период:", L"Period:")) + sx(6)
-        : sx(52);
+    const int rowH = std::max(sx(23), fontHeight + sx(6));
+    const int gap = sx(11);
+    const std::wstring searchLabel = tr(L"Поиск:", L"Search:");
+    const std::wstring statusLabel = tr(L"Статус:", L"Status:");
+    const std::wstring periodLabel = tr(L"Период:", L"Period:");
+    const int searchLabelW =
+        dc ? measureTextWidth(dc, m_font, searchLabel) + sx(7) : sx(42);
+    const int statusLabelW =
+        dc ? measureTextWidth(dc, m_font, statusLabel) + sx(7) : sx(48);
+    const int periodLabelW =
+        dc ? measureTextWidth(dc, m_font, periodLabel) + sx(7) : sx(52);
+    auto comboWidth = [&](HWND combo) {
+        if (!dc || !combo) return sx(110);
+        int maxW = 0;
+        const int count = static_cast<int>(
+            SendMessageW(combo, CB_GETCOUNT, 0, 0));
+        for (int i = 0; i < count; ++i) {
+            const int len = static_cast<int>(
+                SendMessageW(combo, CB_GETLBTEXTLEN, i, 0));
+            if (len < 0) continue;
+            std::wstring text(static_cast<size_t>(len) + 1, L'\0');
+            SendMessageW(combo, CB_GETLBTEXT, i,
+                         reinterpret_cast<LPARAM>(text.data()));
+            text.resize(static_cast<size_t>(len));
+            maxW = std::max(maxW, measureTextWidth(dc, m_font, text));
+        }
+        return std::max(sx(90), maxW * 130 / 100);
+    };
+    const int statusW = comboWidth(m_histStatus);
+    const int periodW = comboWidth(m_histPeriod);
     if (dc) ReleaseDC(m_hwnd, dc);
 
-    const int pad = sx(8);
-    const int gap = sx(6);
-    const int top = y + sx(6);
-    const int rowH = std::max(sx(24), fontHeight + sx(10));
-    const int editH = std::max(sx(22), fontHeight + sx(6));
-    const int statusW = sx(150);
-    const int periodW = sx(120);
-    const int countW = sx(130);
-    const int innerW = w - pad * 2;
-    int searchW = innerW - searchLabelW - statusLabelW - periodLabelW
-        - statusW - periodW - countW - gap * 5;
-    searchW = std::max(sx(110), searchW);
-
-    int cursor = x + pad;
-    MoveWindow(m_histSearchLabel, cursor, top, searchLabelW, rowH, TRUE);
+    const int top = y;
+    int cursor = x;
+    if (m_histSearchLabel) {
+        MoveWindow(m_histSearchLabel, cursor, top, searchLabelW, rowH, TRUE);
+    }
     cursor += searchLabelW;
-    MoveWindow(m_histSearch, cursor, top + (rowH - editH) / 2, searchW, editH,
-               TRUE);
-    cursor += searchW + gap;
-
-    MoveWindow(m_histStatusLabel, cursor, top, statusLabelW, rowH, TRUE);
+    const int fixedAfterEdit = gap + statusLabelW + statusW + gap
+        + periodLabelW + periodW;
+    const int editW =
+        std::max(sx(140), x + w - cursor - fixedAfterEdit);
+    if (m_histSearch) {
+        MoveWindow(m_histSearch, cursor, top, editW, rowH, TRUE);
+    }
+    cursor += editW + gap;
+    if (m_histStatusLabel) {
+        MoveWindow(m_histStatusLabel, cursor, top, statusLabelW, rowH, TRUE);
+    }
     cursor += statusLabelW;
-    MoveWindow(m_histStatus, cursor, top, statusW, sx(200), TRUE);
+    if (m_histStatus) {
+        MoveWindow(m_histStatus, cursor, top, statusW, sx(200), TRUE);
+    }
     cursor += statusW + gap;
-
-    MoveWindow(m_histPeriodLabel, cursor, top, periodLabelW, rowH, TRUE);
+    if (m_histPeriodLabel) {
+        MoveWindow(m_histPeriodLabel, cursor, top, periodLabelW, rowH, TRUE);
+    }
     cursor += periodLabelW;
-    MoveWindow(m_histPeriod, cursor, top, periodW, sx(200), TRUE);
-    cursor += periodW + gap;
+    if (m_histPeriod) {
+        MoveWindow(m_histPeriod, cursor, top, periodW, sx(200), TRUE);
+    }
 
-    MoveWindow(m_histCount, cursor, top, std::max(sx(60), x + w - pad - cursor),
-               rowH, TRUE);
+    const int btnH = rowH;
+    const int btnGap = sx(7);
+    HDC bdc = GetDC(m_hwnd);
+    int btnTextW = sx(70);
+    if (bdc) {
+        btnTextW = std::max(
+            {measureTextWidth(bdc, m_font, tr(L"Изменить…", L"Edit…")),
+             measureTextWidth(bdc, m_font, tr(L"Восполнить", L"Make up")),
+             measureTextWidth(bdc, m_font, tr(L"Удалить", L"Delete"))});
+        ReleaseDC(m_hwnd, bdc);
+    }
+    const int btnW = std::max(sx(75), btnTextW + sx(24));
+    const int buttonY = inner.bottom - btnH;
+    const int totalW = btnW * 3 + btnGap * 2;
+    const int startX = x + w - totalW;
+    if (m_btnHistoryEdit) {
+        MoveWindow(m_btnHistoryEdit, startX, buttonY, btnW, btnH, TRUE);
+    }
+    if (m_btnQada) {
+        MoveWindow(m_btnQada, startX + btnW + btnGap, buttonY, btnW, btnH,
+                   TRUE);
+    }
+    if (m_btnDelete) {
+        MoveWindow(m_btnDelete, startX + 2 * (btnW + btnGap), buttonY, btnW,
+                   btnH, TRUE);
+    }
 
-    const int listTop = top + rowH + sx(6);
-    MoveWindow(m_listHistory, x + pad, listTop, innerW,
-               std::max(sx(60), y + h - listTop), TRUE);
+    const int listTop = top + rowH + gap;
+    const int listBottom = buttonY - gap;
+    if (m_listHistory) {
+        MoveWindow(m_listHistory, x, listTop, w,
+                   std::max(sx(60), listBottom - listTop), TRUE);
+    }
+}
+
+int MainWindow::summaryListHeight(HWND list, HDC dc) const {
+    if (!list) return sx(24);
+    int headerHeight = sx(24);
+    if (HWND header = ListView_GetHeader(list)) {
+        RECT rc{};
+        if (GetWindowRect(header, &rc)) {
+            headerHeight =
+                std::max(sx(20), static_cast<int>(rc.bottom - rc.top));
+        }
+    }
+    const int rows = ListView_GetItemCount(list);
+    int rowHeight = std::max(sx(18), dc ? measureFontHeight(dc, m_font) + sx(6)
+                                        : sx(20));
+    if (rows > 0) {
+        RECT itemRect{};
+        if (ListView_GetItemRect(list, 0, &itemRect, LVIR_BOUNDS)) {
+            rowHeight =
+                std::max(sx(16), static_cast<int>(itemRect.bottom - itemRect.top));
+        }
+    }
+    return std::max(sx(24), headerHeight + rows * rowHeight + sx(2));
 }
 
 void MainWindow::layoutSummary(const RECT &inner) {
-    const int x = inner.left + sx(8);
-    const int y = inner.top + sx(6);
-    const int w = inner.right - inner.left - sx(16);
-    const int h = inner.bottom - inner.top - sx(12);
+    const int x = inner.left;
+    const int y = inner.top;
+    const int w = inner.right - inner.left;
+    const int h = inner.bottom - inner.top;
     if (w <= 0 || h <= 0) return;
 
-    const int gap = sx(10);
-    const int topH = std::clamp(static_cast<int>(h * 46 / 100), sx(168),
-                                sx(226));
-    const int bottomY = y + topH + gap;
-    const int bottomH = std::max(sx(100), y + h - bottomY);
-    const int leftW = (w - gap) * 53 / 100;
+    HDC dc = GetDC(m_hwnd);
+    const int headingH =
+        dc ? measureFontHeight(dc, dc && m_boldFont ? m_boldFont : m_font)
+           : sx(17);
+    const int gapGroup = sx(7);
+    const int gapBlock = sx(18);
+    const int titleH = headingH + sx(2);
 
-    auto placeGroup = [this](HWND group, HWND list, const RECT &rect) {
-        MoveWindow(group, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
-        const int inset = sx(8);
-        const int caption = sx(18);
-        MoveWindow(list, rect.left + inset, rect.top + caption,
-                   std::max(sx(60), static_cast<int>(rect.right - rect.left)
-                                          - inset * 2),
-                   std::max(sx(40), static_cast<int>(rect.bottom - rect.top)
-                                          - caption - inset),
+    int cursor = y;
+    if (m_summaryStatsTitle) {
+        MoveWindow(m_summaryStatsTitle, x, cursor, w, titleH, TRUE);
+    }
+    cursor += titleH + gapGroup;
+    const int statsH = summaryListHeight(m_summaryStats, dc);
+    if (m_summaryStats) {
+        MoveWindow(m_summaryStats, x, cursor, w, statsH, TRUE);
+    }
+    cursor += statsH + gapBlock;
+
+    const int title2Y = cursor;
+    const int list2Y = title2Y + titleH + gapGroup;
+    const int bottomH = std::max(sx(80), y + h - list2Y);
+    const int colGap = gapBlock;
+    const int leftW = (w - colGap) * 52 / 100;
+    const int rightW = w - colGap - leftW;
+    if (m_summaryDebtTitle) {
+        MoveWindow(m_summaryDebtTitle, x, title2Y, leftW, titleH, TRUE);
+    }
+    if (m_summaryTodayTitle) {
+        MoveWindow(m_summaryTodayTitle, x + leftW + colGap, title2Y, rightW,
+                   titleH, TRUE);
+    }
+    if (m_summaryDebt) {
+        MoveWindow(m_summaryDebt, x, list2Y, leftW, bottomH, TRUE);
+    }
+    if (m_summaryToday) {
+        MoveWindow(m_summaryToday, x + leftW + colGap, list2Y, rightW, bottomH,
                    TRUE);
-    };
-
-    placeGroup(m_summaryStatsGroup, m_summaryStats,
-               RECT{x, y, x + w, y + topH});
-    placeGroup(m_summaryDebtGroup, m_summaryDebt,
-               RECT{x, bottomY, x + leftW, bottomY + bottomH});
-    placeGroup(m_summaryTodayGroup, m_summaryToday,
-               RECT{x + leftW + gap, bottomY, x + w, bottomY + bottomH});
+    }
+    if (dc) ReleaseDC(m_hwnd, dc);
 }
 
 void MainWindow::updateColumnWidths() {
-    auto applyWidths = [this](HWND list, const int *base, int count) {
-        if (!list || count <= 0) return;
-        int total = 0;
-        for (int i = 0; i < count - 1; ++i) total += sx(base[i]);
+    if (!m_font) return;
+    const int pad = sx(24);
+    const int minGap = sx(10);
+    auto availableWidth = [](HWND list) {
+        if (!list) return 0;
         RECT rc{};
         GetClientRect(list, &rc);
-        const int listW = rc.right - rc.left;
-        ListView_SetColumnWidth(list, count - 1,
-                                std::max(sx(100), listW - total - sx(4)));
+        int width = rc.right - rc.left;
+        if (GetWindowLongW(list, GWL_STYLE) & WS_VSCROLL) {
+            width -= GetSystemMetrics(SM_CXVSCROLL);
+        }
+        return std::max(0, width);
     };
-    const int todayWidths[] = {158, 62, 120, 142, 126};
-    const int historyWidths[] = {148, 86, 58, 142, 122, 50};
-    const int statsWidths[] = {230, 140, 300};
-    const int debtWidths[] = {130, 100, 100, 100};
-    const int summaryTodayWidths[] = {110, 70, 180};
-    applyWidths(m_listToday, todayWidths, 5);
-    applyWidths(m_listHistory, historyWidths, 6);
-    applyWidths(m_summaryStats, statsWidths, 3);
-    applyWidths(m_summaryDebt, debtWidths, 4);
-    applyWidths(m_summaryToday, summaryTodayWidths, 3);
+    auto contentWidth = [this, pad](HWND list, int column, int minimum) {
+        return std::max(minimum, measureListColumn(list, column, m_font) + pad);
+    };
+
+    if (m_listToday) {
+        const int avail = availableWidth(m_listToday);
+        const int w0 = contentWidth(m_listToday, 0, sx(150));
+        const int w1 = contentWidth(m_listToday, 1, sx(64));
+        const int w2 = contentWidth(m_listToday, 2, sx(84));
+        const int w3 = contentWidth(m_listToday, 3, sx(100));
+        int w4 = std::max(sx(120), avail - w0 - w1 - w2 - w3);
+        if (w0 + w1 + w2 + w3 + w4 > avail && avail > 0) {
+            const int overflow = w0 + w1 + w2 + w3 + w4 - avail;
+            w4 = std::max(sx(80), w4 - overflow);
+        }
+        const int widths[5] = {w0, w1, w2, w3, w4};
+        for (int i = 0; i < 5; ++i) {
+            ListView_SetColumnWidth(m_listToday, i, widths[i]);
+        }
+    }
+    if (m_listHistory) {
+        const int avail = availableWidth(m_listHistory);
+        const int w0 = contentWidth(m_listHistory, 0, sx(140));
+        const int w1 = contentWidth(m_listHistory, 1, sx(86));
+        const int w2 = contentWidth(m_listHistory, 2, sx(66));
+        const int w3 = contentWidth(m_listHistory, 3, sx(110));
+        const int w4 = contentWidth(m_listHistory, 4, sx(50));
+        int w5 = std::max(sx(120), avail - w0 - w1 - w2 - w3 - w4);
+        const int widths[6] = {w0, w1, w2, w3, w4, w5};
+        for (int i = 0; i < 6; ++i) {
+            ListView_SetColumnWidth(m_listHistory, i, widths[i]);
+        }
+    }
+    if (m_summaryStats) {
+        const int avail = availableWidth(m_summaryStats);
+        int w0 = std::max(measureListColumn(m_summaryStats, 0, m_font) + pad,
+                          avail * 38 / 100);
+        int w1 = std::max(measureListColumn(m_summaryStats, 1, m_font) + pad,
+                          avail * 18 / 100);
+        int w2 = std::max(measureListColumn(m_summaryStats, 2, m_font) + pad,
+                          avail - w0 - w1);
+        const int widths[3] = {w0, w1, w2};
+        for (int i = 0; i < 3; ++i) {
+            ListView_SetColumnWidth(m_summaryStats, i, widths[i]);
+        }
+    }
+    if (m_summaryDebt) {
+        const int avail = availableWidth(m_summaryDebt);
+        const int w1 = contentWidth(m_summaryDebt, 1, sx(76));
+        const int w2 = contentWidth(m_summaryDebt, 2, sx(76));
+        const int w3 = contentWidth(m_summaryDebt, 3, sx(64));
+        int w0 = contentWidth(m_summaryDebt, 0, sx(100));
+        if (w0 + w1 + w2 + w3 > avail && avail > 0) {
+            w0 = std::max(sx(70), avail - w1 - w2 - w3);
+        }
+        const int widths[4] = {w0, w1, w2, w3};
+        for (int i = 0; i < 4; ++i) {
+            ListView_SetColumnWidth(m_summaryDebt, i, widths[i]);
+        }
+    }
+    if (m_summaryToday) {
+        const int avail = availableWidth(m_summaryToday);
+        const int w1 = contentWidth(m_summaryToday, 1, sx(64));
+        int w0 = contentWidth(m_summaryToday, 0, sx(90));
+        int w2 = contentWidth(m_summaryToday, 2, sx(108));
+        const int remaining = std::max(0, avail - w1);
+        if (w0 + w2 > remaining && remaining > 0) {
+            const int extra = remaining - std::min(remaining, w0 + w2);
+            const int deficit = w0 + w2 - remaining;
+            const int cut0 = std::min(deficit, std::max(0, w0 - sx(70)));
+            w0 -= cut0;
+            const int cut2 = std::min(deficit - cut0, std::max(0, w2 - sx(80)));
+            w2 -= cut2;
+            (void)extra;
+        }
+        w0 = std::max(w0, sx(80));
+        w2 = std::max(w2, sx(90));
+        if (w0 + w1 + w2 < avail) {
+            const int extra = avail - w0 - w1 - w2;
+            w0 += extra * 35 / 100;
+            w2 += extra - extra * 35 / 100;
+        }
+        const int widths[3] = {w0, w1, w2};
+        for (int i = 0; i < 3; ++i) {
+            ListView_SetColumnWidth(m_summaryToday, i, widths[i]);
+        }
+    }
+    (void)minGap;
 }
 
 void MainWindow::showTab(int index, bool focusTab) {
@@ -1137,6 +1240,7 @@ void MainWindow::showTab(int index, bool focusTab) {
     RedrawWindow(m_hwnd, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     if (changed) refresh(true);
+    updateMenuState();
     if (focusTab) {
         if (m_tabIndex == 1 && m_histSearch) {
             SetFocus(m_histSearch);
@@ -1157,6 +1261,7 @@ const JournalEntry *MainWindow::selectedEntry() const {
 }
 
 int MainWindow::selectedRow() const {
+    if (m_tabIndex == 2) return -1;
     HWND list = m_tabIndex == 1 ? m_listHistory : m_listToday;
     if (!list) return -1;
     int index = ListView_GetNextItem(list, -1, LVNI_SELECTED);
@@ -1193,11 +1298,7 @@ int MainWindow::periodFilterDays() const {
 
 void MainWindow::refreshWindowTitle() {
     if (!m_hwnd) return;
-    std::wstring title = L"Salaat Journal";
-    if (m_settings && !m_settings->city.empty()) {
-        title += L" — " + wide(m_settings->city);
-    }
-    SetWindowTextW(m_hwnd, title.c_str());
+    SetWindowTextW(m_hwnd, L"Salaat Journal");
 }
 
 void MainWindow::refresh(bool force) {
@@ -1302,18 +1403,21 @@ void MainWindow::refresh(bool force) {
         const int dpi = m_dpi;
         auto sc = [dpi](int px) { return MulDiv(px, dpi, 96); };
         if (m_tabIndex == 1) {
-            addListColumn(list, 0, tr(L"Молитва", L"Prayer").c_str(),
+            addListColumn(list, 0, tr(L"Намаз", L"Prayer").c_str(),
                           sc(148));
-            addListColumn(list, 1, tr(L"Дата", L"Date").c_str(), sc(86));
-            addListColumn(list, 2, tr(L"Время", L"Time").c_str(), sc(58));
+            addListColumn(list, 1, tr(L"Дата", L"Date").c_str(), sc(86),
+                          LVCFMT_RIGHT);
+            addListColumn(list, 2, tr(L"Время", L"Time").c_str(), sc(58),
+                          LVCFMT_RIGHT);
             addListColumn(list, 3, tr(L"Статус", L"Status").c_str(), sc(142));
-            addListColumn(list, 4, tr(L"Отмечено", L"Marked").c_str(),
+            addListColumn(list, 4, tr(L"Када", L"Qada").c_str(), sc(50));
+            addListColumn(list, 5, tr(L"Отмечено", L"Marked").c_str(),
                           sc(122));
-            addListColumn(list, 5, tr(L"Када", L"Qada").c_str(), sc(50));
         } else {
-            addListColumn(list, 0, tr(L"Молитва", L"Prayer").c_str(),
+            addListColumn(list, 0, tr(L"Намаз", L"Prayer").c_str(),
                           sc(158));
-            addListColumn(list, 1, tr(L"Время", L"Time").c_str(), sc(62));
+            addListColumn(list, 1, tr(L"Начало", L"Start").c_str(), sc(62),
+                          LVCFMT_RIGHT);
             addListColumn(list, 2, tr(L"Окно", L"Window").c_str(), sc(120));
             addListColumn(list, 3, tr(L"Статус", L"Status").c_str(), sc(142));
             addListColumn(list, 4, tr(L"Отмечено", L"Marked").c_str(),
@@ -1358,8 +1462,9 @@ void MainWindow::refresh(bool force) {
             if (m_tabIndex == 1) {
                 addListRow(list, static_cast<int>(i),
                            {prayer, prettyDate(entry.date), timeText, status,
-                            confirmed, entry.qada ? tr(L"Да", L"Yes")
-                                                  : tr(L"Нет", L"No")});
+                            entry.qada ? tr(L"Да", L"Yes")
+                                       : tr(L"Нет", L"No"),
+                            confirmed});
             } else {
                 addListRow(list, static_cast<int>(i),
                            {prayer, timeText, windowTextStr, status,
@@ -1388,19 +1493,15 @@ void MainWindow::refresh(bool force) {
             m_selectedId.clear();
         }
         m_refreshing = false;
+        m_historyTotal = allHistoryCount;
         layout();
     }
-
-    if (m_tabIndex == 1 && m_histCount) {
-        std::wstring count = tr(L"Показано: ", L"Showing: ")
-            + std::to_wstring(m_rows.size())
-            + tr(L" из ", L" of ") + std::to_wstring(allHistoryCount);
-        setControlText(m_histCount, count);
-    }
+    m_historyTotal = allHistoryCount;
 
     updateTodayHeader();
     if (m_tabIndex == 2 || force) {
         updateSummary(force || rowsChanged);
+        if (m_tabIndex == 2) layout();
     }
     updateButtons();
     updateStatusBar();
@@ -1409,39 +1510,61 @@ void MainWindow::refresh(bool force) {
 }
 
 void MainWindow::updateButtons() {
-    const JournalEntry *entry = selectedEntry();
+    const bool onList = m_tabIndex == 0 || m_tabIndex == 1;
+    const JournalEntry *entry = onList ? selectedEntry() : nullptr;
     const bool anyEntry = entry != nullptr;
     const bool confirm = entry && m_journal->isConfirmable(*entry);
     const bool skip = entry && entry->pending()
         && m_journal->nowEpoch() >= entry->start;
-    const bool qada = m_settings->enabled;
+    const bool makeUp = entry && !entry->qada
+        && (entry->status == "missed" || entry->status == "skipped");
 
-    auto setEnabled = [this](int id, bool enabled) {
-        if (HWND button = buttonForCommand(id)) {
-            EnableWindow(button, enabled ? TRUE : FALSE);
-        }
-    };
-    setEnabled(IDC_BTN_CONFIRM, confirm);
-    setEnabled(IDC_BTN_SKIP, skip);
-    setEnabled(IDC_BTN_EDIT, anyEntry);
-    setEnabled(IDC_BTN_DELETE, anyEntry);
-    setEnabled(IDC_BTN_QADA, qada);
-    setEnabled(IDC_BTN_SETTINGS, true);
-    setEnabled(IDC_BTN_EXPORT, true);
+    if (m_btnConfirm) EnableWindow(m_btnConfirm, confirm ? TRUE : FALSE);
+    if (m_btnSkip) EnableWindow(m_btnSkip, skip ? TRUE : FALSE);
+    if (m_btnTodayEdit) EnableWindow(m_btnTodayEdit, anyEntry ? TRUE : FALSE);
+    if (m_btnHistoryEdit) {
+        EnableWindow(m_btnHistoryEdit, anyEntry ? TRUE : FALSE);
+    }
+    if (m_btnQada) EnableWindow(m_btnQada, makeUp ? TRUE : FALSE);
+    if (m_btnDelete) EnableWindow(m_btnDelete, anyEntry ? TRUE : FALSE);
+    updateMenuState();
+}
+
+void MainWindow::updateMenuState() {
+    if (!m_menu) return;
+    const bool onList = m_tabIndex == 0 || m_tabIndex == 1;
+    const JournalEntry *entry = onList ? selectedEntry() : nullptr;
+    const bool anyEntry = entry != nullptr;
+    const bool confirm = entry && m_journal->isConfirmable(*entry);
+    const bool skip = entry && entry->pending()
+        && m_journal->nowEpoch() >= entry->start;
+    const bool makeUp = entry && !entry->qada
+        && (entry->status == "missed" || entry->status == "skipped");
+    const UINT cmd = MF_BYCOMMAND;
+    EnableMenuItem(m_menu, IDM_CONFIRM,
+                   cmd | (confirm ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_SKIP, cmd | (skip ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_MAKE_UP,
+                   cmd | (makeUp ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_EDIT, cmd | (anyEntry ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_DELETE,
+                   cmd | (anyEntry ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_QADA,
+                   cmd | (m_settings->enabled ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(m_menu, IDM_INITIAL_QADA,
+                   cmd | (m_settings->enabled ? MF_ENABLED : MF_GRAYED));
+    const UINT tabId = m_tabIndex == 0 ? IDM_TAB_TODAY
+        : (m_tabIndex == 1 ? IDM_TAB_HISTORY : IDM_TAB_SUMMARY);
+    CheckMenuRadioItem(m_menu, IDM_TAB_TODAY, IDM_TAB_SUMMARY, tabId,
+                       MF_BYCOMMAND);
 }
 
 void MainWindow::updateStatusBar() {
     if (!m_status) return;
-    RECT client{};
-    GetClientRect(m_hwnd, &client);
-    int width = client.right - client.left;
-    (void)width;
-
     std::wstring left;
     if (!m_settings->enabled) {
-        left = tr(L"Журнал отключён в параметрах",
-                  L"Journal is disabled in Settings");
-    } else {
+        left = tr(L"Журнал отключён", L"Journal is disabled");
+    } else if (m_tabIndex == 0) {
         const int64_t now = m_journal->nowEpoch();
         const CivilDate today = todayCivil(now, m_settings->effectiveOffset());
         int total = 0;
@@ -1451,28 +1574,31 @@ void MainWindow::updateStatusBar() {
             ++total;
             if (entry.done()) ++done;
         }
-        int64_t debtTotal = 0;
-        for (int i = 0; i < 6; ++i) {
-            if (m_journal->tracked(i)) debtTotal += m_journal->qadaDebt(i);
+        if (done == 0) {
+            left = tr(L"Сегодня ещё нет отметок",
+                      L"Nothing marked yet today");
+        } else {
+            left = tr(L"Выполнено сегодня: ", L"Completed today: ")
+                + std::to_wstring(done) + tr(L" из ", L" of ")
+                + std::to_wstring(total);
         }
-        left = tr(L"Сегодня выполнено: ", L"Completed today: ")
-            + std::to_wstring(done) + tr(L" из ", L" of ")
-            + std::to_wstring(total);
-        left += debtTotal > 0
-            ? (tr(L". Долг када: ", L". Qada debt: ")
-               + std::to_wstring(debtTotal))
-            : tr(L". Долга када нет", L". No qada debt");
-        const size_t pendingYesterday = m_journal->yesterdayPending(today).size();
-        if (pendingYesterday > 0) {
-            left += tr(L". Вчера ожидает: ", L". Pending from yesterday: ")
-                + std::to_wstring(pendingYesterday);
-        }
+    } else if (m_tabIndex == 1) {
+        left = tr(L"Показано: ", L"Showing: ")
+            + std::to_wstring(m_rows.size())
+            + tr(L" из ", L" of ") + std::to_wstring(m_historyTotal);
+    } else {
+        left = tr(L"Сводка за всё время", L"Summary for all time");
     }
-    int part = -1;
-    SendMessageW(m_status, SB_SETPARTS, 1,
-                 reinterpret_cast<LPARAM>(&part));
+    int64_t debtTotal = 0;
+    for (int i = 0; i < 6; ++i) {
+        if (m_journal->tracked(i)) debtTotal += m_journal->qadaDebt(i);
+    }
+    const std::wstring right =
+        tr(L"Долг када: ", L"Qada debt: ") + std::to_wstring(debtTotal);
     SendMessageW(m_status, SB_SETTEXTW, 0,
                  reinterpret_cast<LPARAM>(left.c_str()));
+    SendMessageW(m_status, SB_SETTEXTW, 1,
+                 reinterpret_cast<LPARAM>(right.c_str()));
 }
 
 void MainWindow::notifyBalloon(const std::wstring &title,
@@ -1723,6 +1849,7 @@ void MainWindow::executeCommand(int id) {
     case IDM_SKIP:
         skipSelected();
         break;
+    case IDC_BTN_TODAY_EDIT:
     case IDC_BTN_EDIT:
     case IDM_EDIT:
         showEditDialog();
@@ -1738,11 +1865,9 @@ void MainWindow::executeCommand(int id) {
     case IDM_QADA:
         showQadaDialog();
         break;
-    case IDC_BTN_SETTINGS:
     case IDM_SETTINGS:
         showSettingsDialog();
         break;
-    case IDC_BTN_EXPORT:
     case IDM_EXPORT:
         exportCsv();
         break;
@@ -1777,9 +1902,6 @@ void MainWindow::executeCommand(int id) {
         break;
     case IDM_OPEN_DATA:
         openDataFolder();
-        break;
-    case IDM_PICK_CITY:
-        pickCity();
         break;
     case IDM_SHOW:
         showWindow();
@@ -1918,25 +2040,6 @@ void MainWindow::exportCsv() {
                      L"The journal was saved to a CSV file."));
 }
 
-void MainWindow::pickCity() {
-    const AppSettings previous = *m_settings;
-    if (pickCityInteractive(m_hwnd, m_instance, *m_settings)) {
-        std::wstring error;
-        if (!m_settings->save(m_settingsPath, &error)) {
-            *m_settings = previous;
-            const std::wstring message = tr(
-                L"Не удалось сохранить параметры:\n",
-                L"Could not save settings:\n")
-                + m_settingsPath + L"\n\n" + error;
-            MessageBoxW(m_hwnd, message.c_str(), L"Salaat Journal",
-                        MB_OK | MB_ICONERROR);
-            return;
-        }
-        if (!m_journal->tick()) reportJournalError();
-        refresh(true);
-    }
-}
-
 void MainWindow::openDataFolder() {
     const std::wstring folder = dataDirectory();
     HINSTANCE result = ShellExecuteW(m_hwnd, L"open", folder.c_str(), nullptr,
@@ -1962,7 +2065,6 @@ void MainWindow::showSettingsDialog() {
     ::showSettingsDialog(h);
     if (previousLanguage != m_settings->language) {
         applyLocalization();
-        configureActionBar();
         layout();
     }
     refresh(true);
@@ -2074,9 +2176,8 @@ MainWindow::TodayInfo MainWindow::computeTodayInfo() const {
             int degrees = static_cast<int>(std::lround(qibla));
             if (degrees < 0) degrees = 0;
             degrees %= 360;
-            info.locationLine += tr(L" · Кибла: ", L" · Qibla: ")
-                + std::to_wstring(degrees)
-                + tr(L"° от севера", L"° from north");
+            info.locationLine += tr(L" · кибла ", L" · qibla ")
+                + std::to_wstring(degrees) + L"°";
         }
     }
 
@@ -2119,19 +2220,15 @@ MainWindow::TodayInfo MainWindow::computeTodayInfo() const {
         info.prayerIndex = prayerIndex(current->prayer);
         info.primary = tr(L"Сейчас: ", L"Now: ")
             + prayerName(info.prayerIndex)
-            + tr(L" — до ", L" — until ")
+            + tr(L", до ", L", until ")
             + formatTimeHM(current->deadline, offset);
         const int64_t windowLen = current->deadline - current->start;
         info.progress = windowLen > 0
             ? std::clamp(static_cast<double>(now - current->start)
                              / static_cast<double>(windowLen), 0.0, 1.0)
             : 0.0;
-        const int64_t shownStart = m_journal->displayEpoch(*current);
-        info.secondary = tr(L"Осталось ", L"Remaining ")
-            + formatCountdown(current->deadline - now)
-            + tr(L" · окно ", L" · window ")
-            + formatTimeHM(shownStart > 0 ? shownStart : current->start, offset)
-            + L"–" + formatTimeHM(current->deadline, offset);
+        info.secondary = tr(L"До конца окна: ", L"Until window end: ")
+            + formatDuration(current->deadline - now);
         return info;
     }
     if (next) {
@@ -2139,37 +2236,19 @@ MainWindow::TodayInfo MainWindow::computeTodayInfo() const {
         info.current = false;
         info.prayerIndex = prayerIndex(next->prayer);
         info.primary = tr(L"Следующая молитва: ", L"Next prayer: ")
-            + prayerName(info.prayerIndex)
-            + tr(L" в ", L" at ")
+            + prayerName(info.prayerIndex) + L", "
             + formatTimeHM(
                 m_journal->displayEpoch(*next) > 0
                     ? m_journal->displayEpoch(*next) : next->start, offset);
-        info.secondary = tr(L"Начнётся через ", L"Starts in ")
-            + formatCountdown(next->start - now);
+        info.secondary = tr(L"До начала: ", L"Until start: ")
+            + formatDuration(next->start - now);
         return info;
     }
 
     info.allDone = true;
-    const CivilDate tomorrowDate = addDays(today, 1);
-    const PrayerDay tomorrowDay = m_journal->windowsFor(tomorrowDate);
-    const PrayerWindow &fajr = tomorrowDay.prayers[0];
-    if (fajr.available && fajr.start > now) {
-        info.hasPrayer = true;
-        info.tomorrow = true;
-        info.prayerIndex = 0;
-        info.primary = tr(L"Следующая молитва: Фаджр завтра в ",
-                          L"Next prayer: Fajr tomorrow at ")
-            + formatTimeHM(fajr.start, offset);
-        info.secondary = tr(
-            L"Все молитвы на сегодня выполнены · до начала ",
-            L"All prayers for today are complete · starts in ")
-            + formatCountdown(fajr.start - now);
-    } else {
-        info.primary = tr(L"На сегодня всё", L"All done for today");
-        info.secondary = tr(
-            L"Все молитвы выполнены. Следующее окно появится завтра.",
-            L"All prayers are complete. The next window opens tomorrow.");
-    }
+    info.primary = tr(L"Молитвы на сегодня завершены",
+                      L"Prayers for today are complete");
+    info.secondary.clear();
     return info;
 }
 
@@ -2180,15 +2259,6 @@ void MainWindow::updateTodayHeader() {
     setControlText(m_todayDate, info.dateLine);
     setControlText(m_todayHijri, info.hijriLine);
     setControlText(m_todayLocation, info.locationLine);
-    if (m_todayProgress) {
-        ShowWindow(m_todayProgress,
-                   m_tabIndex == 0 && info.current ? SW_SHOW : SW_HIDE);
-        if (info.current) {
-            SendMessageW(m_todayProgress, PBM_SETPOS,
-                         static_cast<WPARAM>(std::lround(info.progress * 1000.0)),
-                         0);
-        }
-    }
 }
 
 void MainWindow::updateSummary(bool force) {
@@ -2223,7 +2293,7 @@ void MainWindow::updateSummary(bool force) {
     addListColumn(m_summaryStats, 0,
                   tr(L"Показатель", L"Metric").c_str(), sx(230));
     addListColumn(m_summaryStats, 1,
-                  tr(L"Значение", L"Value").c_str(), sx(140));
+                  tr(L"Значение", L"Value").c_str(), sx(140), LVCFMT_RIGHT);
     addListColumn(m_summaryStats, 2,
                   tr(L"Подробности", L"Details").c_str(), sx(300));
 
@@ -2278,10 +2348,11 @@ void MainWindow::updateSummary(bool force) {
     addListColumn(m_summaryDebt, 0, tr(L"Намаз", L"Prayer").c_str(),
                   sx(130));
     addListColumn(m_summaryDebt, 1, tr(L"Выполнено", L"Completed").c_str(),
-                  sx(100));
+                  sx(100), LVCFMT_RIGHT);
     addListColumn(m_summaryDebt, 2, tr(L"Пропущено", L"Missed").c_str(),
-                  sx(100));
-    addListColumn(m_summaryDebt, 3, tr(L"Долг", L"Debt").c_str(), sx(100));
+                  sx(100), LVCFMT_RIGHT);
+    addListColumn(m_summaryDebt, 3, tr(L"Долг", L"Debt").c_str(), sx(100),
+                  LVCFMT_RIGHT);
     for (int i = 0; i < 6; ++i) {
         const bool tracked = m_journal->tracked(i);
         addListRow(m_summaryDebt, i,
@@ -2294,7 +2365,8 @@ void MainWindow::updateSummary(bool force) {
     clearList(m_summaryToday);
     addListColumn(m_summaryToday, 0, tr(L"Намаз", L"Prayer").c_str(),
                   sx(110));
-    addListColumn(m_summaryToday, 1, tr(L"Время", L"Time").c_str(), sx(70));
+    addListColumn(m_summaryToday, 1, tr(L"Время", L"Time").c_str(), sx(70),
+                  LVCFMT_RIGHT);
     addListColumn(m_summaryToday, 2, tr(L"Статус", L"Status").c_str(),
                   sx(180));
 
@@ -2334,29 +2406,97 @@ void MainWindow::updateSummary(bool force) {
     updateColumnWidths();
 }
 
-LRESULT MainWindow::handleNotify(LPARAM lParam) {
-    auto *header = reinterpret_cast<NMHDR *>(lParam);
-    if (header->code == TTN_NEEDTEXTW) {
-        auto *info = reinterpret_cast<NMTTDISPINFOW *>(lParam);
-        const ToolDef *def = findTool(static_cast<int>(info->hdr.idFrom));
-        if (def) {
-            m_tooltipText = toolTip(*def);
-            info->lpszText = const_cast<wchar_t *>(m_tooltipText.c_str());
-            info->uFlags |= TTF_DI_SETITEM;
-            return 0;
+void MainWindow::showListContextMenu(HWND list, POINT screenPoint) {
+    if (!list || m_rows.empty()) return;
+    if (screenPoint.x == -1 && screenPoint.y == -1) {
+        const int row = ListView_GetNextItem(list, -1, LVNI_SELECTED);
+        RECT itemRect{};
+        if (row >= 0 && ListView_GetItemRect(list, row, &itemRect, LVIR_BOUNDS)) {
+            screenPoint.x = itemRect.left;
+            screenPoint.y = itemRect.bottom;
+            ClientToScreen(list, &screenPoint);
+        } else {
+            RECT windowRect{};
+            GetWindowRect(list, &windowRect);
+            screenPoint.x = windowRect.left;
+            screenPoint.y = windowRect.top;
+        }
+    } else {
+        POINT clientPoint = screenPoint;
+        ScreenToClient(list, &clientPoint);
+        LVHITTESTINFO hit{};
+        hit.pt = clientPoint;
+        const int row = ListView_SubItemHitTest(list, &hit);
+        if (row >= 0 && row < static_cast<int>(m_rows.size())) {
+            ListView_SetItemState(list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_SetItemState(list, row,
+                                  LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+            m_selectedId = m_rows[static_cast<size_t>(row)].id;
+            updateButtons();
         }
     }
+    const JournalEntry *entry = selectedEntry();
+    if (!entry) return;
+    const bool confirmable = list == m_listToday
+        && m_journal->isConfirmable(*entry);
+    const bool skippable = list == m_listToday && entry->pending()
+        && m_journal->nowEpoch() >= entry->start;
+    const bool makeUp = !entry->qada
+        && (entry->status == "missed" || entry->status == "skipped");
+
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    auto append = [menu](UINT flags, UINT_PTR id, const std::wstring &text) {
+        AppendMenuW(menu, flags, id, text.c_str());
+    };
+    int defaultId = 0;
+    if (list == m_listToday) {
+        if (confirmable) {
+            append(MF_STRING, IDM_CONFIRM,
+                   tr(L"Подтвердить", L"Confirm"));
+            defaultId = IDM_CONFIRM;
+        }
+        if (skippable) {
+            append(MF_STRING, IDM_SKIP, tr(L"Пропустить", L"Skip"));
+        }
+        if (confirmable || skippable) append(MF_SEPARATOR, 0, L"");
+        if (makeUp) {
+            append(MF_STRING, IDM_MAKE_UP,
+                   tr(L"Восполнить выбранный намаз",
+                      L"Mark selected prayer as made up"));
+        }
+        append(MF_STRING, IDM_EDIT, tr(L"Изменить…", L"Edit…"));
+        if (!defaultId) defaultId = IDM_EDIT;
+        append(MF_SEPARATOR, 0, L"");
+        append(MF_STRING, IDM_DELETE, tr(L"Удалить запись", L"Delete entry"));
+    } else {
+        append(MF_STRING, IDM_EDIT, tr(L"Изменить…", L"Edit…"));
+        defaultId = IDM_EDIT;
+        if (makeUp) {
+            append(MF_STRING, IDM_MAKE_UP, tr(L"Восполнить", L"Make up"));
+        }
+        append(MF_SEPARATOR, 0, L"");
+        append(MF_STRING, IDM_DELETE, tr(L"Удалить запись", L"Delete entry"));
+    }
+    if (defaultId) SetMenuDefaultItem(menu, defaultId, FALSE);
+    const UINT command = static_cast<UINT>(TrackPopupMenu(
+        menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN,
+        screenPoint.x, screenPoint.y, 0, m_hwnd, nullptr));
+    DestroyMenu(menu);
+    if (command) executeCommand(static_cast<int>(command));
+}
+
+LRESULT MainWindow::handleNotify(LPARAM lParam) {
+    auto *header = reinterpret_cast<NMHDR *>(lParam);
+    if (!header) return 0;
     if (header->hwndFrom == m_tab && header->code == TCN_SELCHANGE) {
         const int index = TabCtrl_GetCurSel(m_tab);
-        if (index >= 0 && index != m_tabIndex) {
-            m_tabIndex = std::clamp(index, 0, 2);
-            updateTabVisibility();
-            RedrawWindow(m_hwnd, nullptr, nullptr,
-                         RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-            refresh(true);
-        }
-    } else if (header->hwndFrom == m_listToday
-               || header->hwndFrom == m_listHistory) {
+        if (index >= 0) showTab(index, true);
+        return 0;
+    }
+    if (header->hwndFrom == m_listToday
+        || header->hwndFrom == m_listHistory) {
         HWND list = header->hwndFrom;
         if (header->code == LVN_ITEMCHANGED && !m_refreshing) {
             auto *changed = reinterpret_cast<NMLISTVIEW *>(lParam);
@@ -2366,14 +2506,22 @@ LRESULT MainWindow::handleNotify(LPARAM lParam) {
                     ? m_rows[static_cast<size_t>(selected)].id : std::string();
                 updateButtons();
             }
-        } else if (header->code == NM_DBLCLK) {
+            return 0;
+        }
+        auto defaultAction = [this, list]() {
             const JournalEntry *entry = selectedEntry();
-            if (!entry) return 0;
+            if (!entry) return;
             if (list == m_listToday && m_journal->isConfirmable(*entry)) {
                 confirmSelected();
             } else {
                 showEditDialog();
             }
+        };
+        if (header->code == NM_DBLCLK || header->code == NM_RETURN) {
+            defaultAction();
+        } else if (header->code == LVN_KEYDOWN) {
+            auto *key = reinterpret_cast<NMLVKEYDOWN *>(lParam);
+            if (key && key->wVKey == VK_RETURN) defaultAction();
         }
     }
     return 0;
@@ -2394,21 +2542,25 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_CTLCOLORBTN: {
         HDC dc = reinterpret_cast<HDC>(wParam);
         HWND control = reinterpret_cast<HWND>(lParam);
-        // Labels and group boxes on the tab pages sit on the white tab body;
-        // everything else uses the system dialog face colour.
-        const bool onPage = control == m_todayPrimary
-            || control == m_todaySecondary
-            || control == m_todayDate || control == m_todayHijri
-            || control == m_todayLocation || control == m_histSearchLabel
-            || control == m_histStatusLabel || control == m_histPeriodLabel
-            || control == m_histCount || control == m_summaryStatsGroup
-            || control == m_summaryDebtGroup || control == m_summaryTodayGroup;
-        const int background = onPage ? COLOR_WINDOW : COLOR_BTNFACE;
-        SetBkColor(dc, GetSysColor(background));
+        SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
         SetTextColor(dc, GetSysColor(
             control && !IsWindowEnabled(control)
                 ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT));
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(background));
+        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+    }
+    case WM_CONTEXTMENU: {
+        HWND target = reinterpret_cast<HWND>(wParam);
+        if (target == m_listToday || target == m_listHistory) {
+            POINT point{static_cast<short>(LOWORD(lParam)),
+                        static_cast<short>(HIWORD(lParam))};
+            if (lParam == -1) {
+                point.x = -1;
+                point.y = -1;
+            }
+            showListContextMenu(target, point);
+            return 0;
+        }
+        break;
     }
     case WM_SIZE:
         onSize(LOWORD(lParam), HIWORD(lParam));
@@ -2459,17 +2611,10 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
             if (!m_refreshing) refresh(false);
             return 0;
         }
-        bool isTool = false;
-        for (const ToolDef &def : kToolDefs) {
-            if (def.id == id) {
-                isTool = true;
-                break;
-            }
-        }
-        if (isTool) {
-            if (notification == BN_CLICKED) {
-                executeCommand(id);
-            }
+        if (id == IDC_BTN_CONFIRM || id == IDC_BTN_SKIP
+            || id == IDC_BTN_TODAY_EDIT || id == IDC_BTN_EDIT
+            || id == IDC_BTN_QADA || id == IDC_BTN_DELETE) {
+            if (notification == BN_CLICKED) executeCommand(id);
             return 0;
         }
         if (id >= IDM_QADA && id <= IDM_SEARCH) {
