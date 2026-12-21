@@ -11,30 +11,6 @@
 #include <iterator>
 #include <random>
 
-std::string utf8(const std::wstring &text) {
-    if (text.empty()) return {};
-    int size = WideCharToMultiByte(CP_UTF8, 0, text.data(),
-                                   static_cast<int>(text.size()), nullptr, 0,
-                                   nullptr, nullptr);
-    if (size <= 0) return {};
-    std::string out(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(),
-                        static_cast<int>(text.size()), out.data(), size,
-                        nullptr, nullptr);
-    return out;
-}
-
-std::wstring wide(const std::string &text) {
-    if (text.empty()) return {};
-    int size = MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                                    static_cast<int>(text.size()), nullptr, 0);
-    if (size <= 0) return {};
-    std::wstring out(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(),
-                        static_cast<int>(text.size()), out.data(), size);
-    return out;
-}
-
 std::wstring exePath() {
     wchar_t buffer[MAX_PATH * 4];
     DWORD size = GetModuleFileNameW(nullptr, buffer,
@@ -58,30 +34,6 @@ std::wstring getEnvW(const wchar_t *name) {
     if (written == 0) return {};
     out.resize(written);
     return out;
-}
-
-bool ensureDirectory(const std::wstring &path) {
-    if (path.empty()) return false;
-    DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES
-        && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        return true;
-    }
-    for (size_t pos = 0; pos <= path.size();) {
-        size_t next = path.find_first_of(L"\\/", pos);
-        std::wstring prefix = next == std::wstring::npos
-            ? path : path.substr(0, next);
-        if (prefix.size() == 2 && prefix[1] == L':') {
-            // Drive root ("C:") cannot be created.
-        } else if (!prefix.empty()) {
-            CreateDirectoryW(prefix.c_str(), nullptr);
-        }
-        if (next == std::wstring::npos) break;
-        pos = next + 1;
-    }
-    attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES
-        && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 std::wstring dataDirectory() {
@@ -111,59 +63,6 @@ std::wstring dataDirectory() {
     std::wstring path = appData + L"\\SalaatJournal";
     ensureDirectory(path);
     return path;
-}
-
-bool readFileUtf8(const std::wstring &path, std::string &out) {
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0
-        || size.QuadPart > 64 * 1024 * 1024) {
-        CloseHandle(file);
-        return false;
-    }
-    out.resize(static_cast<size_t>(size.QuadPart));
-    DWORD read = 0;
-    bool ok = true;
-    if (!out.empty()) {
-        ok = ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &read,
-                      nullptr) != 0 && read == out.size();
-    }
-    CloseHandle(file);
-    if (!ok) out.clear();
-    return ok;
-}
-
-bool writeFileAtomicUtf8(const std::wstring &path, const std::string &data) {
-    size_t slash = path.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) {
-        ensureDirectory(path.substr(0, slash));
-    }
-    std::wstring temp = path + L".tmp";
-    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    DWORD written = 0;
-    bool ok = true;
-    if (!data.empty()) {
-        ok = WriteFile(file, data.data(), static_cast<DWORD>(data.size()),
-                       &written, nullptr) != 0
-            && written == data.size();
-    }
-    if (ok) ok = FlushFileBuffers(file) != 0;
-    CloseHandle(file);
-    if (!ok) {
-        DeleteFileW(temp.c_str());
-        return false;
-    }
-    if (!MoveFileExW(temp.c_str(), path.c_str(),
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        DeleteFileW(temp.c_str());
-        return false;
-    }
-    return true;
 }
 
 int64_t daysFromCivil(int y, unsigned m, unsigned d) {
@@ -230,10 +129,15 @@ std::string isoDate(const CivilDate &date) {
 }
 
 bool parseIsoDate(const std::string &text, CivilDate &date) {
-    int y = 0, m = 0, d = 0;
-    if (std::sscanf(text.c_str(), "%4d-%2d-%2d", &y, &m, &d) != 3) {
-        return false;
+    if (text.size() != 10 || text[4] != '-' || text[7] != '-') return false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (i == 4 || i == 7) continue;
+        if (text[i] < '0' || text[i] > '9') return false;
     }
+    int y = (text[0] - '0') * 1000 + (text[1] - '0') * 100
+        + (text[2] - '0') * 10 + (text[3] - '0');
+    int m = (text[5] - '0') * 10 + (text[6] - '0');
+    int d = (text[8] - '0') * 10 + (text[9] - '0');
     CivilDate parsed{y, m, d};
     if (!validCivilDate(parsed)) return false;
     date = parsed;
@@ -394,9 +298,3 @@ std::string newId() {
     return buffer;
 }
 
-std::string trim(const std::string &value) {
-    size_t begin = value.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) return {};
-    size_t end = value.find_last_not_of(" \t\r\n");
-    return value.substr(begin, end - begin + 1);
-}

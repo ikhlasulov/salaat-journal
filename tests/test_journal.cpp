@@ -2,7 +2,7 @@
 #include "../src/engine.h"
 #include "../src/hijri_ru.h"
 #include "../src/journal.h"
-#include "../src/json.h"
+#include "json.h"
 #include "../src/localize.h"
 #include "../src/settings.h"
 #include "../src/util.h"
@@ -509,7 +509,7 @@ void testJournal(SalaatEngine &engine) {
     Journal reloaded(&s, &engine);
     reloaded.setStoragePath(tracker);
     reloaded.setNowProvider([&now] { return now; });
-    CHECK(reloaded.load());
+    CHECK(reloaded.load() == JournalLoadResult::Loaded);
     CHECK(reloaded.entry(dhuhr->id).status == "confirmed");
     CHECK(reloaded.entry(asr->id).status == "skipped");
     CHECK(reloaded.qadaDebt(0) == 1);  // missed Fajr
@@ -593,7 +593,7 @@ void testJournal(SalaatEngine &engine) {
     Journal compatJournal(&s, &engine);
     compatJournal.setStoragePath(compatPath);
     compatJournal.setNowProvider([&now] { return now; });
-    CHECK(compatJournal.load());
+    CHECK(compatJournal.load() == JournalLoadResult::Loaded);
     JournalEntry legacy = compatJournal.entry("legacy-1");
     CHECK(legacy.status == "confirmed");
     CHECK(legacy.note == "legacy");
@@ -611,6 +611,366 @@ void testJournal(SalaatEngine &engine) {
     DeleteFileW(tracker.c_str());
     DeleteFileW(csv.c_str());
     DeleteFileW(compatPath.c_str());
+}
+
+
+std::wstring backupPathFor(const std::wstring &path) {
+    size_t slash = path.find_last_of(L"\\/");
+    size_t dot = path.rfind(L'.');
+    if (dot != std::wstring::npos
+        && (slash == std::wstring::npos || dot > slash)) {
+        return path.substr(0, dot) + L".bak.json";
+    }
+    return path + L".bak";
+}
+
+std::string trackerWithDays(const std::string &daysJson,
+                            const std::string &qadaJson = "0",
+                            const std::string &lastDay = "2026-12-20") {
+    return "{\"version\":1,\"settings\":{},\"qada\":{\"fajr\":" + qadaJson
+        + ",\"dhuhr\":0,\"asr\":0,\"maghrib\":0,\"isha\":0,\"witr\":0},"
+        "\"days\":{" + daysJson + "},\"last_day\":\"" + lastDay + "\"}";
+}
+
+void testLoadResultAndBackup(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    int64_t now = localEpoch(s, 2026, 12, 20, 12, 0);
+    const std::wstring missing = tempPath(L"missing-journal.json");
+    DeleteFileW(missing.c_str());
+    Journal j(&s, &engine);
+    j.setStoragePath(missing);
+    j.setNowProvider([&now] { return now; });
+    CHECK(j.load() == JournalLoadResult::NotFound);
+    CHECK(GetFileAttributesW(missing.c_str()) == INVALID_FILE_ATTRIBUTES);
+
+    const std::wstring broken = tempPath(L"broken-journal.json");
+    const std::string brokenText = "{\"version\":1,\"days\":{\"2026-12-20\":[";
+    CHECK(writeFileAtomicUtf8(broken, brokenText));
+    Journal bj(&s, &engine);
+    bj.setStoragePath(broken);
+    bj.setNowProvider([&now] { return now; });
+    std::string error;
+    CHECK(bj.load(&error) == JournalLoadResult::CorruptOrUnreadable);
+    CHECK(!error.empty());
+    std::string after;
+    CHECK(readFileUtf8(broken, after));
+    CHECK(after == brokenText);
+    CHECK(GetFileAttributesW(backupPathFor(broken).c_str())
+          == INVALID_FILE_ATTRIBUTES);
+
+    const std::wstring backup = tempPath(L"backup-journal.json");
+    const std::string original = trackerWithDays(
+        "\"2026-12-20\":[{\"id\":\"e1\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-20\",\"status\":\"confirmed\","
+        "\"qada\":false,\"start_epoch\":100,\"notify_epoch\":100,"
+        "\"deadline_epoch\":200,\"scheduled\":\"2026-12-20T05:00:00\"}]");
+    CHECK(writeFileAtomicUtf8(backup, original));
+    DeleteFileW(backupPathFor(backup).c_str());
+    Journal loaded(&s, &engine);
+    loaded.setStoragePath(backup);
+    loaded.setNowProvider([&now] { return now; });
+    CHECK(loaded.load() == JournalLoadResult::Loaded);
+    CHECK(loaded.setInitialQada(0, 5));
+    std::string backupText;
+    CHECK(readFileUtf8(backupPathFor(backup), backupText));
+    CHECK(backupText == original);
+
+    DeleteFileW(missing.c_str());
+    DeleteFileW(broken.c_str());
+    DeleteFileW(backup.c_str());
+    DeleteFileW(backupPathFor(backup).c_str());
+}
+
+void testPruneBalance(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    s.enabled = true;
+    int64_t now = localEpoch(s, 2026, 12, 20, 12, 0);
+    s.historyDays = 2;  // keep 2026-12-19 and 2026-12-20
+
+    // Old qada (done) + newer missed: debt must not grow after pruning.
+    const std::string oldQada =
+        "\"2026-12-10\":[{\"id\":\"q1\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-10\",\"status\":\"confirmed\",\"qada\":true,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":100}],";
+    const std::string newMissed =
+        "\"2026-12-19\":[{\"id\":\"m1\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-19\",\"status\":\"missed\",\"qada\":false,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":200}]";
+    const std::wstring path = tempPath(L"prune-balance.json");
+    CHECK(writeFileAtomicUtf8(path, trackerWithDays(oldQada + newMissed)));
+    Journal j(&s, &engine);
+    j.setStoragePath(path);
+    j.setNowProvider([&now] { return now; });
+    CHECK(j.load() == JournalLoadResult::Loaded);
+    CHECK(j.qadaDebt(0) == 0);
+    CHECK(j.pruneHistory());
+    CHECK(j.qadaDebt(0) == 0);
+    CHECK(j.qadaCredit(0) == -1);
+
+    // Same-day order must not change the result.
+    const std::string sameDayOrderA =
+        "\"2026-12-10\":[{\"id\":\"a1\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-10\",\"status\":\"confirmed\",\"qada\":true,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":100},"
+        "{\"id\":\"a2\",\"prayer\":\"fajr\",\"date\":\"2026-12-10\","
+        "\"status\":\"missed\",\"qada\":false,\"start_epoch\":100,"
+        "\"notify_epoch\":100,\"deadline_epoch\":200}]";
+    const std::string sameDayOrderB =
+        "\"2026-12-10\":[{\"id\":\"b2\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-10\",\"status\":\"missed\",\"qada\":false,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":200},"
+        "{\"id\":\"b1\",\"prayer\":\"fajr\",\"date\":\"2026-12-10\","
+        "\"status\":\"confirmed\",\"qada\":true,\"start_epoch\":100,"
+        "\"notify_epoch\":100,\"deadline_epoch\":100}]";
+    for (const std::string &days : {sameDayOrderA, sameDayOrderB}) {
+        CHECK(writeFileAtomicUtf8(path, trackerWithDays(days)));
+        Journal orderJournal(&s, &engine);
+        orderJournal.setStoragePath(path);
+        orderJournal.setNowProvider([&now] { return now; });
+        CHECK(orderJournal.load() == JournalLoadResult::Loaded);
+        CHECK(orderJournal.qadaDebt(0) == 0);
+        CHECK(orderJournal.pruneHistory());
+        CHECK(orderJournal.qadaDebt(0) == 0);
+    }
+
+    // Excess qada credit survives pruning and covers future missed days.
+    const std::string excess =
+        "\"2026-12-10\":[{\"id\":\"x1\",\"prayer\":\"fajr\","
+        "\"date\":\"2026-12-10\",\"status\":\"confirmed\",\"qada\":true,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":100},"
+        "{\"id\":\"x2\",\"prayer\":\"fajr\",\"date\":\"2026-12-10\","
+        "\"status\":\"confirmed\",\"qada\":true,\"start_epoch\":100,"
+        "\"notify_epoch\":100,\"deadline_epoch\":100}]";
+    CHECK(writeFileAtomicUtf8(path, trackerWithDays(excess)));
+    Journal excessJournal(&s, &engine);
+    excessJournal.setStoragePath(path);
+    excessJournal.setNowProvider([&now] { return now; });
+    CHECK(excessJournal.load() == JournalLoadResult::Loaded);
+    CHECK(excessJournal.pruneHistory());
+    CHECK(excessJournal.qadaCredit(0) == -2);
+    // Next day Fajr becomes missed, but two credits keep debt at zero.
+    now = localEpoch(s, 2026, 12, 21, 12, 0);
+    CHECK(excessJournal.tick());
+    CHECK(excessJournal.qadaDebt(0) == 0);
+    now = localEpoch(s, 2026, 12, 22, 12, 0);
+    CHECK(excessJournal.tick());
+    CHECK(excessJournal.qadaDebt(0) == 0);
+    now = localEpoch(s, 2026, 12, 23, 12, 0);
+    CHECK(excessJournal.tick());
+    CHECK(excessJournal.qadaDebt(0) == 1);
+    DeleteFileW(path.c_str());
+    DeleteFileW(backupPathFor(path).c_str());
+}
+
+void testDisabledPeriodAndMissingEngine(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    s.enabled = false;
+    s.historyDays = 365;
+    int64_t now = localEpoch(s, 2026, 12, 10, 12, 0);
+    const std::wstring path = tempPath(L"disabled-journal.json");
+    DeleteFileW(path.c_str());
+    Journal j(&s, &engine);
+    j.setStoragePath(path);
+    j.setNowProvider([&now] { return now; });
+    CHECK(!j.tick());
+    now = localEpoch(s, 2026, 12, 20, 4, 0);
+    s.enabled = true;
+    CHECK(j.tick());
+    std::vector<JournalEntry> all = j.history();
+    CHECK(!all.empty());
+    bool onlyToday = true;
+    for (const JournalEntry &e : all) {
+        if (e.date != "2026-12-20") onlyToday = false;
+    }
+    CHECK(onlyToday);
+    CHECK(j.qadaDebt(0) == 0);
+
+    // Unloaded engine must not advance last_day or write the file.
+    SalaatEngine missing;
+    const std::wstring missingPath = tempPath(L"no-engine-journal.json");
+    DeleteFileW(missingPath.c_str());
+    Journal noEngine(&s, &missing);
+    noEngine.setStoragePath(missingPath);
+    noEngine.setNowProvider([&now] { return now; });
+    CHECK(!noEngine.tick());
+    CHECK(GetFileAttributesW(missingPath.c_str()) == INVALID_FILE_ATTRIBUTES);
+    DeleteFileW(path.c_str());
+    DeleteFileW(backupPathFor(path).c_str());
+}
+
+void testWitrCompatibility(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    s.historyDays = 2;
+    int64_t now = localEpoch(s, 2026, 12, 20, 12, 0);
+    const std::wstring path = tempPath(L"witr-journal.json");
+    DeleteFileW(path.c_str());
+    Journal j(&s, &engine);
+    j.setStoragePath(path);
+    j.setNowProvider([&now] { return now; });
+    CHECK(j.tick());
+    CHECK(!j.addQada("witr", CivilDate{2026, 12, 19}, "no witr", 1));
+    CHECK(!j.lastError().empty());
+    bool hasWitr = false;
+    for (const JournalEntry &e : j.history()) {
+        if (e.prayer == "witr") hasWitr = true;
+    }
+    CHECK(!hasWitr);
+
+    // Old Witr record must survive pruning while Witr is disabled.
+    const std::string days =
+        "\"2026-12-10\":[{\"id\":\"w1\",\"prayer\":\"witr\","
+        "\"date\":\"2026-12-10\",\"status\":\"missed\",\"qada\":false,"
+        "\"start_epoch\":100,\"notify_epoch\":100,\"deadline_epoch\":200},"
+        "{\"id\":\"f1\",\"prayer\":\"fajr\",\"date\":\"2026-12-10\","
+        "\"status\":\"missed\",\"qada\":false,\"start_epoch\":100,"
+        "\"notify_epoch\":100,\"deadline_epoch\":200}]";
+    const std::wstring oldPath = tempPath(L"witr-prune.json");
+    CHECK(writeFileAtomicUtf8(oldPath, trackerWithDays(days)));
+    Journal old(&s, &engine);
+    old.setStoragePath(oldPath);
+    old.setNowProvider([&now] { return now; });
+    CHECK(old.load() == JournalLoadResult::Loaded);
+    CHECK(old.pruneHistory());
+    CHECK(old.qadaDebt(0) == 1);
+    CHECK(old.qadaDebt(5) == 0);
+    s.witr = true;
+    bool survived = false;
+    for (const JournalEntry &e : old.history()) {
+        if (e.id == "w1") survived = true;
+    }
+    CHECK(survived);
+    DeleteFileW(path.c_str());
+    DeleteFileW(backupPathFor(path).c_str());
+    DeleteFileW(oldPath.c_str());
+    DeleteFileW(backupPathFor(oldPath).c_str());
+}
+
+void testSaveFailures(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    int64_t now = localEpoch(s, 2026, 12, 20, 14, 0);
+    const std::wstring path = tempPath(L"save-failure.json");
+    DeleteFileW(path.c_str());
+    Journal j(&s, &engine);
+    j.setStoragePath(path);
+    j.setNowProvider([&now] { return now; });
+    bool allowWrite = false;
+    j.setWriterForTests([&allowWrite](const std::wstring &p,
+                                      const std::string &data) {
+        if (!allowWrite) return false;
+        return writeFileAtomicUtf8(p, data);
+    });
+    CHECK(!j.tick());
+    CHECK(j.qadaDebt(0) == 0);
+    CHECK(GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES);
+    allowWrite = true;
+    CHECK(j.tick());
+    std::vector<JournalEntry> entries =
+        j.entriesFor(CivilDate{2026, 12, 20});
+    const JournalEntry *dhuhr = findPrayer(entries, "dhuhr");
+    CHECK(dhuhr != nullptr);
+    if (!dhuhr) return;
+    allowWrite = false;
+    CHECK(!j.confirm(dhuhr->id));
+    CHECK(j.entry(dhuhr->id).pending());
+    CHECK(!j.setInitialQada(0, 7));
+    CHECK(j.initialQada(0) == 0);
+    CHECK(!j.removeEntry(dhuhr->id));
+    CHECK(j.entry(dhuhr->id).id == dhuhr->id);
+    CHECK(!j.lastError().empty());
+    allowWrite = true;
+    CHECK(j.confirm(dhuhr->id));
+    DeleteFileW(path.c_str());
+    DeleteFileW(backupPathFor(path).c_str());
+}
+
+void testExportSnapshotAndEditTransitions(SalaatEngine &engine) {
+    AppSettings s;
+    s.witr = false;
+    int64_t now = localEpoch(s, 2026, 12, 20, 14, 0);
+    const std::wstring path = tempPath(L"snapshot-journal.json");
+    const std::wstring csv = tempPath(L"snapshot-export.csv");
+    DeleteFileW(path.c_str());
+    DeleteFileW(csv.c_str());
+    Journal j(&s, &engine);
+    j.setStoragePath(path);
+    j.setNowProvider([&now] { return now; });
+    CHECK(j.tick());
+    CHECK(j.exportCsv(csv));
+    std::string first;
+    CHECK(readFileUtf8(csv, first));
+    std::vector<JournalEntry> dayEntries =
+        j.entriesFor(CivilDate{2026, 12, 20});
+    const JournalEntry *fajrEntry = findPrayer(dayEntries, "fajr");
+    CHECK(fajrEntry != nullptr);
+    if (!fajrEntry) return;
+    CHECK(!fajrEntry->scheduled.empty());
+    CHECK(first.find(fajrEntry->scheduled) != std::string::npos);
+    s.timezone = 8.0;
+    CHECK(j.exportCsv(csv));
+    std::string second;
+    CHECK(readFileUtf8(csv, second));
+    CHECK(second.find(fajrEntry->scheduled) != std::string::npos);
+    CHECK(second == first);
+
+    std::vector<JournalEntry> entries =
+        j.entriesFor(CivilDate{2026, 12, 20});
+    const JournalEntry *dhuhr = findPrayer(entries, "dhuhr");
+    CHECK(dhuhr != nullptr);
+    if (!dhuhr) return;
+    CHECK(j.confirm(dhuhr->id));
+    JournalEntry updated = j.entry(dhuhr->id);
+    CHECK(!updated.confirmedAt.empty());
+    updated.status = "missed";
+    CHECK(j.updateEntry(updated));
+    CHECK(j.entry(dhuhr->id).confirmedAt.empty());
+    updated = j.entry(dhuhr->id);
+    updated.status = "skipped";
+    CHECK(j.updateEntry(updated));
+    CHECK(j.entry(dhuhr->id).confirmedAt.empty());
+    updated = j.entry(dhuhr->id);
+    updated.status = "made-up";
+    CHECK(j.updateEntry(updated));
+    CHECK(!j.entry(dhuhr->id).confirmedAt.empty());
+    updated = j.entry(dhuhr->id);
+    updated.status = "pending";
+    CHECK(j.updateEntry(updated));
+    CHECK(j.entry(dhuhr->id).confirmedAt.empty());
+    DeleteFileW(path.c_str());
+    DeleteFileW(backupPathFor(path).c_str());
+    DeleteFileW(csv.c_str());
+}
+
+void testStrictJsonAndDates() {
+    std::string error;
+    CHECK(Json::parse("01", &error).isNull());
+    CHECK(Json::parse("1.", &error).isNull());
+    CHECK(Json::parse("0x10", &error).isNull());
+    CHECK(Json::parse("1e999", &error).isNull());
+    CHECK(Json::parse("+1", &error).isNull());
+    CHECK(Json::parse("\"\\uD800\"", &error).isNull());
+    CHECK(Json::parse("\"\\uDC00\"", &error).isNull());
+    CHECK(Json::parse("\"\\uD800x\"", &error).isNull());
+    Json pair = Json::parse("\"\\uD83D\\uDE00\"", &error);
+    CHECK(pair.isString());
+    CHECK(!pair.asString().empty());
+    Json big = Json::parse("1e20", &error);
+    CHECK(big.isNumber());
+    CHECK(big.asInt(7) == 7);
+    CHECK(big.asInt64(9) == 9);
+    Json small = Json::parse("-1e20", &error);
+    CHECK(small.asInt(-7) == -7);
+    CHECK(small.asInt64(-9) == -9);
+
+    CivilDate date{};
+    CHECK(parseIsoDate("2026-12-22", date));
+    CHECK(!parseIsoDate("2026-12-22garbage", date));
+    CHECK(!parseIsoDate("2026-1-2", date));
+    CHECK(!parseIsoDate("20261222", date));
 }
 
 }  // namespace
@@ -637,6 +997,13 @@ int main() {
         testJournal(engine);
         testRescheduleOnLocationChange(engine);
         testJournalHistoryAndStats(engine);
+        testLoadResultAndBackup(engine);
+        testPruneBalance(engine);
+        testDisabledPeriodAndMissingEngine(engine);
+        testWitrCompatibility(engine);
+        testSaveFailures(engine);
+        testExportSnapshotAndEditTransitions(engine);
+        testStrictJsonAndDates();
     }
 
     std::printf("%d passed, %d failed\n", g_passed, g_failed);

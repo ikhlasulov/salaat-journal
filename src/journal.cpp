@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <ctime>
 #include <optional>
+#include <set>
 
 namespace {
 
@@ -100,6 +101,15 @@ std::string prettyDateIso(const std::string &iso) {
 Journal::Journal(AppSettings *settings, SalaatEngine *engine)
     : m_settings(settings), m_engine(engine) {
     m_now = [] { return static_cast<int64_t>(std::time(nullptr)); };
+    m_writer = [](const std::wstring &path, const std::string &data) {
+        return writeFileAtomicUtf8(path, data);
+    };
+    m_wasEnabled = settings ? settings->enabled : true;
+}
+
+void Journal::setWriterForTests(
+    std::function<bool(const std::wstring &, const std::string &)> writer) {
+    if (writer) m_writer = std::move(writer);
 }
 
 void Journal::setNowProvider(std::function<int64_t()> provider) {
@@ -252,6 +262,8 @@ bool Journal::ensureDay(const CivilDate &date, int64_t now) {
                 existing->notify = window.notify;
                 existing->deadline = window.deadline;
                 existing->scheduled = localIso(displayEpoch(*existing));
+                existing->scheduledDeadline =
+                    localIso(existing->deadline);
                 existing->notified = false;
                 // Pending/missed are automatic states.  Re-evaluate them
                 // against the refreshed window; user-confirmed/skipped
@@ -284,6 +296,7 @@ bool Journal::ensureDay(const CivilDate &date, int64_t now) {
         entry.notify = window.notify;
         entry.deadline = window.deadline;
         entry.scheduled = localIso(displayEpoch(entry));
+        entry.scheduledDeadline = localIso(entry.deadline);
         if (now >= entry.deadline) {
             if (m_settings->autoConfirm) {
                 entry.status = "auto";
@@ -308,47 +321,97 @@ bool Journal::pruneHistoryInternal() {
     if (days <= 0) return false;
     const CivilDate today =
         todayCivil(m_now(), m_settings->effectiveOffset());
-    const std::string cutoff = isoDate(addDays(today, -days));
+    // "Keep history, days" means the last N calendar days including today.
+    const std::string cutoff = isoDate(addDays(today, -(days - 1)));
     bool changed = false;
     for (auto it = m_days.begin(); it != m_days.end();) {
         if (it->first >= cutoff) {
             ++it;
             continue;
         }
+        std::vector<JournalEntry> kept;
         for (const JournalEntry &entry : it->second) {
             const int index = prayerIndex(entry.prayer);
-            if (index < 0 || !tracked(index)) continue;
+            if (index < 0) continue;
+            if (!tracked(index)) {
+                // Never silently delete records of a temporarily untracked
+                // prayer (for example Witr when it is disabled).
+                kept.push_back(entry);
+                continue;
+            }
             if (entry.qada && entry.done()) {
-                m_qada[index] = std::max<int64_t>(0, m_qada[index] - 1);
+                m_credit[index] -= 1;
             } else if (!entry.qada && entry.status == "missed") {
-                m_qada[index] += 1;
+                m_credit[index] += 1;
             }
         }
-        it = m_days.erase(it);
+        if (kept.empty()) {
+            it = m_days.erase(it);
+        } else {
+            it->second = std::move(kept);
+            ++it;
+        }
         changed = true;
     }
+    if (changed) invalidateDerived();
     return changed;
 }
 
 bool Journal::tick() {
-    if (!m_settings->enabled) return false;
+    if (!m_engine || !m_engine->loaded()) return false;
+    if (!m_settings->enabled) {
+        // Remember that the journal was disabled so enabling it later starts
+        // accounting from today instead of charging the disabled period.
+        m_wasEnabled = false;
+        return false;
+    }
+    const bool wasEnabled = m_wasEnabled;
+    m_wasEnabled = true;
     const int64_t now = m_now();
     const double offset = m_settings->effectiveOffset();
     const CivilDate today = todayCivil(now, offset);
+    const std::string todayKey = isoDate(today);
+
+    const auto oldDays = m_days;
+    int64_t oldQada[6];
+    int64_t oldCredit[6];
+    for (int i = 0; i < 6; ++i) {
+        oldQada[i] = m_qada[i];
+        oldCredit[i] = m_credit[i];
+    }
+    const std::string oldLastDay = m_lastDay;
+    const bool oldBackupPending = m_backupPending;
 
     bool changed = false;
     CivilDate lastDate{};
     bool haveLast = !m_lastDay.empty() && parseIsoDate(m_lastDay, lastDate);
-    if (!haveLast) {
+    if (!wasEnabled) {
+        changed = ensureDay(today, now) || changed;
+        if (m_lastDay != todayKey) {
+            m_lastDay = todayKey;
+            changed = true;
+        }
+    } else if (!haveLast) {
         changed = ensureDay(today, now) || changed;
     } else {
-        CivilDate date = addDays(lastDate, 1);
-        int guard = 0;
-        while (compareDates(date, today) < 0 && guard++ < 400) {
-            changed = ensureDay(date, now) || changed;
-            date = addDays(date, 1);
+        int64_t gap = daysFromCivil(today.year,
+                                    static_cast<unsigned>(today.month),
+                                    static_cast<unsigned>(today.day))
+            - daysFromCivil(lastDate.year,
+                            static_cast<unsigned>(lastDate.month),
+                            static_cast<unsigned>(lastDate.day));
+        if (gap > 400) {
+            // Very long gaps are not filled silently day by day.
+            changed = ensureDay(today, now) || changed;
+        } else {
+            CivilDate date = addDays(lastDate, 1);
+            int guard = 0;
+            while (compareDates(date, today) < 0 && guard++ < 400) {
+                changed = ensureDay(date, now) || changed;
+                date = addDays(date, 1);
+            }
+            changed = ensureDay(today, now) || changed;
         }
-        changed = ensureDay(today, now) || changed;
     }
     if (changed) pruneHistoryInternal();
 
@@ -369,13 +432,24 @@ bool Journal::tick() {
         }
     }
 
-    const std::string todayKey = isoDate(today);
     if (m_lastDay != todayKey) {
         m_lastDay = todayKey;
         changed = true;
     }
-    if (changed) save();
-    return changed;
+    if (!changed) return false;
+    invalidateDerived();
+    if (!save()) {
+        m_days = oldDays;
+        for (int i = 0; i < 6; ++i) {
+            m_qada[i] = oldQada[i];
+            m_credit[i] = oldCredit[i];
+        }
+        m_lastDay = oldLastDay;
+        m_backupPending = oldBackupPending;
+        invalidateDerived();
+        return false;
+    }
+    return true;
 }
 
 void Journal::ensureToday() {
@@ -383,9 +457,29 @@ void Journal::ensureToday() {
 }
 
 bool Journal::pruneHistory() {
+    const auto oldDays = m_days;
+    int64_t oldQada[6];
+    int64_t oldCredit[6];
+    for (int i = 0; i < 6; ++i) {
+        oldQada[i] = m_qada[i];
+        oldCredit[i] = m_credit[i];
+    }
+    const std::string oldLastDay = m_lastDay;
+    const bool oldBackupPending = m_backupPending;
     bool changed = pruneHistoryInternal();
-    if (changed) save();
-    return changed;
+    if (!changed) return false;
+    if (!save()) {
+        m_days = oldDays;
+        for (int i = 0; i < 6; ++i) {
+            m_qada[i] = oldQada[i];
+            m_credit[i] = oldCredit[i];
+        }
+        m_lastDay = oldLastDay;
+        m_backupPending = oldBackupPending;
+        invalidateDerived();
+        return false;
+    }
+    return true;
 }
 
 std::vector<JournalEntry> Journal::entriesFor(const CivilDate &date) const {
@@ -459,6 +553,8 @@ std::vector<JournalEntry> Journal::history(const std::string &search) const {
 }
 
 JournalStats Journal::statistics() const {
+    syncCacheKey();
+    if (m_statsValid) return m_cachedStats;
     JournalStats st;
     for (int i = 0; i < 6; ++i) {
         if (tracked(i)) st.totalQada += qadaDebt(i);
@@ -562,9 +658,10 @@ JournalStats Journal::statistics() const {
             date = addDays(date, -1);
         }
     }
-    return st;
+    m_cachedStats = st;
+    m_statsValid = true;
+    return m_cachedStats;
 }
-
 JournalEntry Journal::entry(const std::string &id) const {
     const JournalEntry *found = find(id);
     return found ? *found : JournalEntry{};
@@ -594,8 +691,16 @@ JournalEntry Journal::activeReminder() const {
 bool Journal::markNotified(const std::string &id) {
     JournalEntry *entry = find(id);
     if (!entry || entry->notified) return false;
+    const bool oldNotified = entry->notified;
+    const bool oldBackup = m_backupPending;
     entry->notified = true;
-    save();
+    invalidateDerived();
+    if (!save()) {
+        entry->notified = oldNotified;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
@@ -608,18 +713,34 @@ bool Journal::isConfirmable(const JournalEntry &entry) const {
 bool Journal::confirm(const std::string &id) {
     JournalEntry *entry = find(id);
     if (!entry || !isConfirmable(*entry)) return false;
+    const JournalEntry old = *entry;
+    const bool oldBackup = m_backupPending;
     entry->status = "confirmed";
     entry->confirmedAt = localIso(m_now());
-    save();
+    invalidateDerived();
+    if (!save()) {
+        *entry = old;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
 bool Journal::skip(const std::string &id) {
     JournalEntry *entry = find(id);
     if (!entry || !entry->pending() || m_now() < entry->start) return false;
+    const JournalEntry old = *entry;
+    const bool oldBackup = m_backupPending;
     entry->status = "skipped";
     entry->confirmedAt = localIso(m_now());
-    save();
+    invalidateDerived();
+    if (!save()) {
+        *entry = old;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
@@ -629,10 +750,18 @@ bool Journal::markMadeUp(const std::string &id) {
     if (entry->status != "missed" && entry->status != "skipped") {
         return false;
     }
+    const JournalEntry old = *entry;
+    const bool oldBackup = m_backupPending;
     entry->status = "made-up";
     entry->confirmedAt = localIso(m_now());
     entry->notified = true;
-    save();
+    invalidateDerived();
+    if (!save()) {
+        *entry = old;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
@@ -640,27 +769,47 @@ bool Journal::updateEntry(const JournalEntry &updated) {
     JournalEntry *entry = find(updated.id);
     if (!entry) return false;
     if (!validStatus(updated.status)) return false;
+    const JournalEntry old = *entry;
+    const bool oldBackup = m_backupPending;
     entry->status = updated.status;
     entry->note = updated.note;
     if (entry->done()) {
         if (entry->confirmedAt.empty()) entry->confirmedAt = localIso(m_now());
-    } else if (entry->status == "pending") {
+    } else {
+        // A non-completed entry must not keep the timestamp of a previous
+        // confirmation/made-up mark.
         entry->confirmedAt.clear();
     }
-    save();
+    invalidateDerived();
+    if (!save()) {
+        *entry = old;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
 bool Journal::removeEntry(const std::string &id) {
     for (auto day = m_days.begin(); day != m_days.end(); ++day) {
         auto &list = day->second;
-        for (auto it = list.begin(); it != list.end(); ++it) {
-            if (it->id == id) {
-                list.erase(it);
-                if (list.empty()) m_days.erase(day);
-                save();
-                return true;
+        for (size_t i = 0; i < list.size(); ++i) {
+            if (list[i].id != id) continue;
+            const JournalEntry removed = list[i];
+            const std::string dayKey = day->first;
+            const bool oldBackup = m_backupPending;
+            list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
+            if (list.empty()) m_days.erase(day);
+            invalidateDerived();
+            if (!save()) {
+                m_days[dayKey].insert(
+                    m_days[dayKey].begin() + static_cast<std::ptrdiff_t>(i),
+                    removed);
+                m_backupPending = oldBackup;
+                invalidateDerived();
+                return false;
             }
+            return true;
         }
     }
     return false;
@@ -668,12 +817,28 @@ bool Journal::removeEntry(const std::string &id) {
 
 bool Journal::addQada(const std::string &prayer, const CivilDate &date,
                       const std::string &note, int count) {
-    if (prayerIndex(prayer) < 0 || !validCivilDate(date) || count <= 0
+    const int index = prayerIndex(prayer);
+    if (index < 0 || !tracked(index) || !validCivilDate(date) || count <= 0
         || count > 1000000) {
+        m_lastError = L"Намаз не отслеживается или указано неверное количество.";
+        return false;
+    }
+    static constexpr size_t kMaxJournalEntries = 200000;
+    size_t existing = 0;
+    for (const auto &day : m_days) existing += day.second.size();
+    if (existing + static_cast<size_t>(count) > kMaxJournalEntries) {
+        m_lastError = L"Журнал достиг предельного размера ("
+            + std::to_wstring(kMaxJournalEntries)
+            + L" записей). Уменьшите количество или очистите историю.";
         return false;
     }
     const int64_t now = m_now();
     const std::string dateKey = isoDate(date);
+    auto dayIt = m_days.find(dateKey);
+    const bool hadDay = dayIt != m_days.end();
+    const size_t oldSize = hadDay ? dayIt->second.size() : 0;
+    const std::string oldLastDay = m_lastDay;
+    const bool oldBackup = m_backupPending;
     for (int i = 0; i < count; ++i) {
         JournalEntry entry;
         entry.id = newId();
@@ -683,6 +848,7 @@ bool Journal::addQada(const std::string &prayer, const CivilDate &date,
         entry.status = "confirmed";
         entry.confirmedAt = localIso(now);
         entry.scheduled = entry.confirmedAt;
+        entry.scheduledDeadline = entry.confirmedAt;
         entry.start = now;
         entry.notify = now;
         entry.deadline = now;
@@ -690,7 +856,19 @@ bool Journal::addQada(const std::string &prayer, const CivilDate &date,
         entry.notified = true;
         m_days[entry.date].push_back(entry);
     }
-    save();
+    if (m_lastDay.empty() || dateKey > m_lastDay) m_lastDay = dateKey;
+    invalidateDerived();
+    if (!save()) {
+        if (hadDay) {
+            m_days[dateKey].resize(oldSize);
+        } else {
+            m_days.erase(dateKey);
+        }
+        m_lastDay = oldLastDay;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
     return true;
 }
 
@@ -699,19 +877,90 @@ int64_t Journal::initialQada(int index) const {
     return m_qada[index];
 }
 
-void Journal::setInitialQada(int index, int64_t value) {
-    if (index < 0 || index >= 6) return;
+int64_t Journal::qadaCredit(int index) const {
+    if (index < 0 || index >= 6) return 0;
+    return m_credit[index];
+}
+
+bool Journal::setInitialQada(int index, int64_t value) {
+    if (index < 0 || index >= 6) return false;
+    const int64_t oldValue = m_qada[index];
+    const bool oldBackup = m_backupPending;
     m_qada[index] = std::max<int64_t>(0, value);
-    save();
+    invalidateDerived();
+    if (!save()) {
+        m_qada[index] = oldValue;
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
+    return true;
+}
+
+bool Journal::derivedKeyMatches() const {
+    if (m_cacheGeneration != m_generation) return false;
+    if (m_cacheWitr != (m_settings->witr ? "1" : "0")) return false;
+    if (m_cacheEnabled != m_settings->enabled) return false;
+    const CivilDate today =
+        todayCivil(m_now(), m_settings->effectiveOffset());
+    return m_cacheToday == isoDate(today);
+}
+
+void Journal::invalidateDerived() const {
+    ++m_generation;
+    m_debtValid = false;
+    m_statsValid = false;
+}
+
+void Journal::syncCacheKey() const {
+    if (derivedKeyMatches()) return;
+    m_cacheGeneration = m_generation;
+    m_cacheWitr = m_settings->witr ? "1" : "0";
+    m_cacheEnabled = m_settings->enabled;
+    const CivilDate today =
+        todayCivil(m_now(), m_settings->effectiveOffset());
+    m_cacheToday = isoDate(today);
+    m_debtValid = false;
+    m_statsValid = false;
+}
+
+void Journal::ensureDebtCache() const {
+    syncCacheKey();
+    if (m_debtValid) return;
+    int64_t debt[6];
+    for (int i = 0; i < 6; ++i) {
+        debt[i] = m_qada[i] + m_credit[i];
+    }
+    for (const auto &day : m_days) {
+        for (const JournalEntry &entry : day.second) {
+            const int index = prayerIndex(entry.prayer);
+            if (index < 0 || !tracked(index)) continue;
+            if (entry.qada && entry.done()) {
+                debt[index] -= 1;
+            } else if (!entry.qada && entry.status == "missed") {
+                debt[index] += 1;
+            }
+        }
+    }
+    for (int i = 0; i < 6; ++i) {
+        m_cachedDebt[i] = tracked(i) ? std::max<int64_t>(0, debt[i]) : 0;
+    }
+    m_debtValid = true;
 }
 
 int64_t Journal::qadaDebt(int index) const {
     if (index < 0 || index >= 6 || !tracked(index)) return 0;
-    int64_t debt = m_qada[index];
+    ensureDebtCache();
+    return m_cachedDebt[index];
+}
+
+int64_t Journal::qadaDebtExcluding(const std::string &id, int index) const {
+    if (index < 0 || index >= 6 || !tracked(index)) return 0;
+    int64_t debt = m_qada[index] + m_credit[index];
     const std::string key = prayerKey(index);
     for (const auto &day : m_days) {
         for (const JournalEntry &entry : day.second) {
-            if (entry.prayer != key) continue;
+            if (entry.id == id || entry.prayer != key) continue;
             if (entry.qada && entry.done()) {
                 debt -= 1;
             } else if (!entry.qada && entry.status == "missed") {
@@ -725,12 +974,16 @@ int64_t Journal::qadaDebt(int index) const {
 bool Journal::exportCsv(const std::wstring &path) const {
     std::string out = "\xEF\xBB\xBF";
     out += "Date,Prayer,Status,Scheduled,Confirmed at,Qada\r\n";
-    const double offset = m_settings->effectiveOffset();
     for (const JournalEntry &entry : allEntries()) {
         const int index = prayerIndex(entry.prayer);
         std::string scheduled = entry.scheduled;
-        const int64_t moment = displayEpoch(entry);
-        if (moment > 0) scheduled = isoLocalDateTime(moment, offset);
+        if (scheduled.empty()) {
+            const int64_t moment = displayEpoch(entry);
+            if (moment > 0) {
+                scheduled = isoLocalDateTime(
+                    moment, m_settings->effectiveOffset());
+            }
+        }
         out += csvQuote(entry.date);
         out += ",";
         out += csvQuote(utf8(prayerName(index)));
@@ -747,49 +1000,97 @@ bool Journal::exportCsv(const std::wstring &path) const {
     return writeFileAtomicUtf8(path, out);
 }
 
-bool Journal::load() {
+JournalLoadResult Journal::load(std::string *error) {
+    if (error) error->clear();
+    auto fail = [&](const std::wstring &message) {
+        if (error) *error = utf8(message);
+        return JournalLoadResult::CorruptOrUnreadable;
+    };
+    if (m_path.empty()) {
+        return fail(L"Путь к файлу журнала не задан.");
+    }
+    DWORD attributes = GetFileAttributesW(m_path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const DWORD code = GetLastError();
+        if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND
+            || code == ERROR_INVALID_NAME) {
+            return JournalLoadResult::NotFound;
+        }
+        return fail(L"Не удалось получить доступ к файлу журнала: "
+                    + systemErrorText(code));
+    }
+    if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
+        return fail(L"Путь к журналу указывает на каталог.");
+    }
     std::string text;
-    if (m_path.empty() || !readFileUtf8(m_path, text)) return false;
-    std::string error;
-    Json root = Json::parse(text, &error);
-    if (!root.isObject()) return false;
+    std::wstring readError;
+    constexpr size_t kMaxJournalBytes = 256u * 1024u * 1024u;
+    if (!readFileUtf8(m_path, text, kMaxJournalBytes, &readError)) {
+        return fail(L"Не удалось прочитать файл журнала: " + readError);
+    }
+    std::string parseError;
+    Json root = Json::parse(text, &parseError);
+    if (!root.isObject()) {
+        return fail(L"Файл журнала повреждён"
+                    + (parseError.empty() ? std::wstring()
+                                          : L": " + wide(parseError)));
+    }
+    if (!root.has("days") && !root.has("qada") && !root.has("version")) {
+        return fail(L"Файл журнала не содержит данных журнала.");
+    }
 
-    const Json &qada = root.get("qada");
-    if (qada.isObject()) {
+    int64_t qada[6] = {0, 0, 0, 0, 0, 0};
+    int64_t credit[6] = {0, 0, 0, 0, 0, 0};
+    const Json &qadaJson = root.get("qada");
+    if (qadaJson.isObject()) {
         for (int i = 0; i < 6; ++i) {
-            const Json &value = qada.get(prayerKey(i));
+            const Json &value = qadaJson.get(prayerKey(i));
             if (value.isNumber()) {
-                m_qada[i] = std::max<int64_t>(0, value.asInt64());
+                qada[i] = std::max<int64_t>(0, value.asInt64());
             }
         }
     }
+    const Json &creditJson = root.get("qada_credit");
+    if (creditJson.isObject()) {
+        for (int i = 0; i < 6; ++i) {
+            const Json &value = creditJson.get(prayerKey(i));
+            if (value.isNumber()) credit[i] = value.asInt64();
+        }
+    }
 
-    m_days.clear();
-    m_lastDay.clear();
-    const Json &days = root.get("days");
-    if (days.isObject()) {
-        for (const auto &dayItem : days.object()) {
+    std::map<std::string, std::vector<JournalEntry>> days;
+    std::set<std::string> seenIds;
+    const Json &daysJson = root.get("days");
+    if (daysJson.isObject()) {
+        for (const auto &dayItem : daysJson.object()) {
             CivilDate dayDate{};
             if (!parseIsoDate(dayItem.first, dayDate)) continue;
             if (!dayItem.second.isArray()) continue;
+            const std::string canonicalDate = isoDate(dayDate);
             std::vector<JournalEntry> list;
             for (const Json &value : dayItem.second.array()) {
                 if (!value.isObject()) continue;
                 JournalEntry entry;
                 entry.id = value.get("id").asString();
-                if (entry.id.empty()) entry.id = newId();
+                if (entry.id.empty() || seenIds.count(entry.id)) {
+                    entry.id = newId();
+                }
+                seenIds.insert(entry.id);
                 entry.prayer = value.get("prayer").asString();
                 if (prayerIndex(entry.prayer) < 0) continue;
-                CivilDate entryDate{};
-                if (!parseIsoDate(value.get("date").asString(), entryDate)) {
-                    entryDate = dayDate;
-                }
-                entry.date = isoDate(entryDate);
+                entry.date = canonicalDate;
                 entry.scheduled = value.get("scheduled").asString();
+                entry.scheduledDeadline =
+                    value.get("scheduled_deadline").asString();
                 entry.start = value.get("start_epoch").asInt64();
                 entry.notify = value.get("notify_epoch").asInt64();
                 if (entry.notify <= 0) entry.notify = entry.start;
                 entry.deadline = value.get("deadline_epoch").asInt64();
+                if (!value.get("qada").asBool(false)
+                    && entry.start > 0 && entry.deadline > 0
+                    && entry.deadline < entry.start) {
+                    entry.deadline = entry.start;
+                }
                 entry.status = value.get("status").asString("pending");
                 if (!validStatus(entry.status)) entry.status = "pending";
                 entry.confirmedAt = value.get("confirmed_at").asString();
@@ -798,23 +1099,68 @@ bool Journal::load() {
                 entry.notified = value.get("notified").asBool(false);
                 list.push_back(entry);
             }
-            if (!list.empty()) m_days[dayItem.first] = std::move(list);
+            if (!list.empty()) days[canonicalDate] = std::move(list);
         }
     }
 
     std::string last = root.get("last_day").asString();
     CivilDate parsedLast{};
     if (!parseIsoDate(last, parsedLast)) last.clear();
-    if (!m_days.empty()
-        && (last.empty() || m_days.rbegin()->first > last)) {
-        last = m_days.rbegin()->first;
+    if (!days.empty() && (last.empty() || days.rbegin()->first > last)) {
+        last = days.rbegin()->first;
     }
+
+    m_qada[0] = qada[0];
+    m_qada[1] = qada[1];
+    m_qada[2] = qada[2];
+    m_qada[3] = qada[3];
+    m_qada[4] = qada[4];
+    m_qada[5] = qada[5];
+    m_credit[0] = credit[0];
+    m_credit[1] = credit[1];
+    m_credit[2] = credit[2];
+    m_credit[3] = credit[3];
+    m_credit[4] = credit[4];
+    m_credit[5] = credit[5];
+    m_days = std::move(days);
     m_lastDay = last;
+    m_backupPending = true;
+    m_lastError.clear();
+    invalidateDerived();
+    return JournalLoadResult::Loaded;
+}
+
+bool Journal::backupBeforeOverwrite() {
+    if (!m_backupPending) return true;
+    if (GetFileAttributesW(m_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        m_backupPending = false;
+        return true;
+    }
+    std::wstring backup = m_path;
+    size_t slash = backup.find_last_of(L"\\/");
+    size_t dot = backup.rfind(L'.');
+    if (dot != std::wstring::npos
+        && (slash == std::wstring::npos || dot > slash)) {
+        backup = backup.substr(0, dot) + L".bak.json";
+    } else {
+        backup += L".bak";
+    }
+    if (!CopyFileW(m_path.c_str(), backup.c_str(), FALSE)) {
+        m_lastError = L"Не удалось создать резервную копию журнала "
+            + backup + L": " + systemErrorText(GetLastError());
+        return false;
+    }
+    m_backupPending = false;
     return true;
 }
 
 bool Journal::save() {
-    if (m_path.empty()) return false;
+    m_lastError.clear();
+    if (m_path.empty()) {
+        m_lastError = L"Путь к файлу журнала не задан.";
+        return false;
+    }
+    if (!backupBeforeOverwrite()) return false;
     Json root = Json::makeObject();
     root.set("version", 1);
     root.set("settings", m_settings->toJournalSettings());
@@ -824,9 +1170,18 @@ bool Journal::save() {
         qada.set(prayerKey(i), static_cast<int64_t>(m_qada[i]));
     }
     root.set("qada", qada);
+    Json credit = Json::makeObject();
+    bool hasCredit = false;
+    for (int i = 0; i < 6; ++i) {
+        credit.set(prayerKey(i), static_cast<int64_t>(m_credit[i]));
+        if (m_credit[i] != 0) hasCredit = true;
+    }
+    if (hasCredit) root.set("qada_credit", credit);
 
     Json days = Json::makeObject();
+    size_t totalEntries = 0;
     for (const auto &day : m_days) {
+        totalEntries += day.second.size();
         Json list = Json::makeArray();
         for (const JournalEntry &entry : day.second) {
             Json item = Json::makeObject();
@@ -834,6 +1189,9 @@ bool Journal::save() {
             item.set("prayer", entry.prayer);
             item.set("date", entry.date);
             item.set("scheduled", entry.scheduled);
+            if (!entry.scheduledDeadline.empty()) {
+                item.set("scheduled_deadline", entry.scheduledDeadline);
+            }
             item.set("start_epoch", entry.start);
             item.set("notify_epoch", entry.notify);
             item.set("deadline_epoch", entry.deadline);
@@ -848,13 +1206,45 @@ bool Journal::save() {
     }
     root.set("days", days);
     if (!m_lastDay.empty()) root.set("last_day", m_lastDay);
-    return writeFileAtomicUtf8(m_path, root.dump(2));
+    const std::string payload =
+        root.dump(totalEntries > 1000 ? 0 : 2);
+    bool ok = m_writer ? m_writer(m_path, payload) : false;
+    if (!ok) {
+        if (m_lastError.empty()) {
+            m_lastError = L"Не удалось записать файл журнала ";
+            m_lastError += m_path;
+        }
+        return false;
+    }
+    return true;
 }
 
-void Journal::reset() {
+bool Journal::reset() {
+    const auto oldDays = m_days;
+    const std::string oldLastDay = m_lastDay;
+    int64_t oldQada[6];
+    int64_t oldCredit[6];
+    for (int i = 0; i < 6; ++i) {
+        oldQada[i] = m_qada[i];
+        oldCredit[i] = m_credit[i];
+    }
+    const bool oldBackup = m_backupPending;
     m_days.clear();
     m_lastDay.clear();
     for (int64_t &value : m_qada) value = 0;
+    for (int64_t &value : m_credit) value = 0;
+    invalidateDerived();
     tick();
-    save();
+    if (!save()) {
+        m_days = oldDays;
+        m_lastDay = oldLastDay;
+        for (int i = 0; i < 6; ++i) {
+            m_qada[i] = oldQada[i];
+            m_credit[i] = oldCredit[i];
+        }
+        m_backupPending = oldBackup;
+        invalidateDerived();
+        return false;
+    }
+    return true;
 }

@@ -8,13 +8,20 @@
 
 #include <commctrl.h>
 #include <objbase.h>
+#include <shellapi.h>
 
+#include <cstdio>
 #include <string>
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\SalaatJournalSingleInstance");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        HWND existing = FindWindowW(MainWindow::className(), nullptr);
+        HWND existing = nullptr;
+        for (int attempt = 0; attempt < 60; ++attempt) {
+            existing = FindWindowW(MainWindow::className(), nullptr);
+            if (existing) break;
+            Sleep(50);
+        }
         if (existing) {
             const UINT showMessage = MainWindow::showWindowMessage();
             if (showMessage != 0) {
@@ -23,6 +30,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
             if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
             else ShowWindow(existing, SW_SHOW);
             SetForegroundWindow(existing);
+        } else {
+            MessageBoxW(nullptr,
+                        L"Salaat Journal уже запущен.",
+                        L"Salaat Journal", MB_OK | MB_ICONINFORMATION);
         }
         CloseHandle(mutex);
         return 0;
@@ -59,10 +70,88 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     Journal journal(&settings, &engine);
     journal.setStoragePath(trackerPath);
-    // First launch or unreadable journal: load() returns false, tick() starts
-    // an empty in-memory state and creates today's entries.
-    journal.load();
-    journal.tick();
+    std::string loadError;
+    const JournalLoadResult loadResult = journal.load(&loadError);
+    if (loadResult == JournalLoadResult::CorruptOrUnreadable) {
+        const std::wstring errorText =
+            loadError.empty() ? std::wstring() : wide(loadError);
+        const std::wstring question = uiEnglish()
+            ? (L"Could not read the journal file:\n" + trackerPath
+               + L"\n\n" + errorText
+               + L"\n\nThe journal was not modified to protect your data.\n\n"
+               L"Yes — create a new journal (the old file will be renamed to "
+               L"a backup copy).\n"
+               L"No — open the folder containing the file.\n"
+               L"Cancel — exit the program.")
+            : (L"Не удалось прочитать файл журнала:\n" + trackerPath
+               + L"\n\n" + errorText
+               + L"\n\nЧтобы не потерять данные, журнал не изменялся.\n\n"
+               L"Да — создать новый журнал (старый файл будет переименован "
+               L"в резервную копию).\n"
+               L"Нет — открыть папку с файлом.\n"
+               L"Отмена — выйти из программы.");
+        for (;;) {
+            const int choice = MessageBoxW(
+                nullptr, question.c_str(), L"Salaat Journal",
+                MB_YESNOCANCEL | MB_ICONERROR);
+            if (choice == IDCANCEL || choice == 0) {
+                if (mutex) CloseHandle(mutex);
+                if (SUCCEEDED(comResult)) CoUninitialize();
+                return 1;
+            }
+            if (choice == IDNO) {
+                std::wstring folder = trackerPath;
+                const size_t slash = folder.find_last_of(L"\\/");
+                if (slash != std::wstring::npos) folder.resize(slash);
+                ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr,
+                              nullptr, SW_SHOWNORMAL);
+                continue;
+            }
+            const std::wstring confirmText = tr(
+                L"Создать новый журнал? Текущий файл будет переименован в "
+                L"tracker.corrupt-…json и сохранён.",
+                L"Create a new journal? The current file will be renamed to "
+                L"tracker.corrupt-…json and preserved.");
+            if (MessageBoxW(nullptr, confirmText.c_str(), L"Salaat Journal",
+                            MB_YESNO | MB_ICONWARNING) != IDYES) {
+                continue;
+            }
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            wchar_t suffix[64];
+            std::swprintf(suffix, std::size(suffix),
+                          L".corrupt-%04d%02d%02d-%02d%02d%02d.json",
+                          st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
+                          st.wSecond);
+            std::wstring renamed = trackerPath;
+            const size_t dot = renamed.rfind(L'.');
+            const size_t sep = renamed.find_last_of(L"\\/");
+            if (dot != std::wstring::npos
+                && (sep == std::wstring::npos || dot > sep)) {
+                renamed = renamed.substr(0, dot) + suffix;
+            } else {
+                renamed += suffix;
+            }
+            if (!MoveFileW(trackerPath.c_str(), renamed.c_str())) {
+                const std::wstring moveError = tr(
+                    L"Не удалось переименовать файл журнала: ",
+                    L"Could not rename the journal file: ")
+                    + systemErrorText(GetLastError());
+                MessageBoxW(nullptr, moveError.c_str(), L"Salaat Journal",
+                            MB_OK | MB_ICONERROR);
+                if (mutex) CloseHandle(mutex);
+                if (SUCCEEDED(comResult)) CoUninitialize();
+                return 1;
+            }
+            break;
+        }
+    } else if (loadResult == JournalLoadResult::NotFound) {
+        // Normal first launch.
+    }
+    if (!journal.tick() && !journal.lastError().empty()) {
+        MessageBoxW(nullptr, journal.lastError().c_str(), L"Salaat Journal",
+                    MB_OK | MB_ICONERROR);
+    }
 
     MainWindow window(instance, &settings, &journal, &engine, settingsPath);
     if (!window.create(showCommand)) {

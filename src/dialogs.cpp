@@ -5,6 +5,7 @@
 #include "localize.h"
 #include "resource.h"
 #include "util.h"
+#include "version.h"
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -21,7 +22,7 @@
 
 namespace {
 
-const wchar_t *const kAppVersion = L"1.0.7";
+const wchar_t *const kAppVersion = APP_VERSION;
 
 std::vector<std::wstring> methodNames() {
     return {
@@ -881,11 +882,31 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
                     MB_OK | MB_ICONWARNING);
                 return TRUE;
             }
+            const AppSettings previous = *st->host->settings;
             AppSettings saved = st->draft;
+            std::wstring saveError;
+            if (!saved.save(st->host->settingsPath, &saveError)) {
+                *st->host->settings = previous;
+                setUiLanguage(previous.language);
+                const std::wstring message = tr(
+                    L"Не удалось сохранить параметры:\n",
+                    L"Could not save settings:\n")
+                    + st->host->settingsPath + L"\n\n" + saveError;
+                MessageBoxW(dlg, message.c_str(),
+                            tr(L"Параметры", L"Settings").c_str(),
+                            MB_OK | MB_ICONERROR);
+                return TRUE;
+            }
             *st->host->settings = saved;
             setUiLanguage(st->host->settings->language);
-            st->host->settings->save(st->host->settingsPath);
-            if (st->host->journal) st->host->journal->tick();
+            if (st->host->journal) {
+                if (!st->host->journal->tick()
+                    && !st->host->journal->lastError().empty()) {
+                    MessageBoxW(dlg, st->host->journal->lastError().c_str(),
+                                tr(L"Журнал", L"Journal").c_str(),
+                                MB_OK | MB_ICONERROR);
+                }
+            }
             EndDialog(dlg, IDOK);
             return TRUE;
         }
@@ -1126,18 +1147,20 @@ INT_PTR CALLBACK cityProc(HWND dlg, UINT message, WPARAM wParam,
 struct QadaDialogState {
     const DialogHost *host = nullptr;
     HWND dlg = nullptr;
+    std::vector<int> prayers;
 };
 
 void updateQadaDebt(QadaDialogState *st) {
-    int prayer = comboSelection(st->dlg, IDC_QADA_PRAYER);
-    if (prayer < 0 || prayer >= 6) return;
-    int64_t debt = st->host->journal->qadaDebt(prayer);
-    std::wstring text = tr(L"Текущий долг када: ", L"Current qada debt: ")
-        + std::to_wstring(debt);
-    if (prayer == 5 && !st->host->settings->witr) {
-        text += tr(L" (Витр не отслеживается)", L" (Witr is not tracked)");
+    int selection = comboSelection(st->dlg, IDC_QADA_PRAYER);
+    if (selection < 0
+        || selection >= static_cast<int>(st->prayers.size())) {
+        return;
     }
-    setItemText(st->dlg, IDC_QADA_DEBT, text);
+    const int prayer = st->prayers[static_cast<size_t>(selection)];
+    const int64_t debt = st->host->journal->qadaDebt(prayer);
+    setItemText(st->dlg, IDC_QADA_DEBT,
+                tr(L"Текущий долг када: ", L"Current qada debt: ")
+                    + std::to_wstring(debt));
 }
 
 INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
@@ -1158,7 +1181,10 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
                     tr(L"Количество:", L"Count:"));
         setItemText(dlg, IDOK, tr(L"Восполнить", L"Add"));
         setItemText(dlg, IDCANCEL, tr(L"Отмена", L"Cancel"));
+        st->prayers.clear();
         for (int i = 0; i < 6; ++i) {
+            if (!st->host->journal->tracked(i)) continue;
+            st->prayers.push_back(i);
             addComboItem(dlg, IDC_QADA_PRAYER, prayerName(i));
         }
         selectCombo(dlg, IDC_QADA_PRAYER, 0);
@@ -1182,7 +1208,12 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
             return TRUE;
         }
         if (id == IDOK) {
-            int prayer = comboSelection(dlg, IDC_QADA_PRAYER);
+            const int selection = comboSelection(dlg, IDC_QADA_PRAYER);
+            int prayer = -1;
+            if (selection >= 0
+                && selection < static_cast<int>(st->prayers.size())) {
+                prayer = st->prayers[static_cast<size_t>(selection)];
+            }
             SYSTEMTIME systime{};
             LRESULT result = SendDlgItemMessageW(
                 dlg, IDC_QADA_DATE, DTM_GETSYSTEMTIME, 0,
@@ -1218,12 +1249,15 @@ INT_PTR CALLBACK qadaProc(HWND dlg, UINT message, WPARAM wParam,
             }
             if (!st->host->journal->addQada(prayerKey(prayer), date, "",
                                             count)) {
-                MessageBoxW(
-                    dlg,
-                    tr(L"Не удалось сохранить запись.",
-                       L"Could not save the record.").c_str(),
-                    tr(L"Восполнение", L"Make up prayer").c_str(),
-                    MB_OK | MB_ICONERROR);
+                std::wstring message = tr(
+                    L"Не удалось сохранить запись.",
+                    L"Could not save the record.");
+                if (!st->host->journal->lastError().empty()) {
+                    message += L"\n" + st->host->journal->lastError();
+                }
+                MessageBoxW(dlg, message.c_str(),
+                            tr(L"Восполнение", L"Make up prayer").c_str(),
+                            MB_OK | MB_ICONERROR);
                 return TRUE;
             }
             EndDialog(dlg, IDOK);
@@ -1289,11 +1323,11 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
         selectCombo(dlg, IDC_EDIT_STATUS, selected);
 
         std::wstring scheduled = L"—";
-        if (entry.start > 0) {
+        if (!entry.scheduled.empty()) {
+            scheduled = prettyIso(entry.scheduled);
+        } else if (entry.start > 0) {
             scheduled = formatDateTimeLocal(
                 entry.start, st->host->settings->effectiveOffset());
-        } else if (!entry.scheduled.empty()) {
-            scheduled = prettyIso(entry.scheduled);
         }
         SetDlgItemTextW(dlg, IDC_EDIT_SCHEDULED, scheduled.c_str());
         SetDlgItemTextW(dlg, IDC_EDIT_CONFIRMED,
@@ -1318,10 +1352,14 @@ INT_PTR CALLBACK editProc(HWND dlg, UINT message, WPARAM wParam,
             if (st->host->journal->updateEntry(updated)) {
                 EndDialog(dlg, IDOK);
             } else {
+                std::wstring message = tr(
+                    L"Не удалось сохранить изменения.",
+                    L"Could not save changes.");
+                if (!st->host->journal->lastError().empty()) {
+                    message += L"\n" + st->host->journal->lastError();
+                }
                 MessageBoxW(
-                    dlg,
-                    tr(L"Не удалось сохранить изменения.",
-                       L"Could not save changes.").c_str(),
+                    dlg, message.c_str(),
                     tr(L"Запись журнала", L"Journal entry").c_str(),
                     MB_OK | MB_ICONERROR);
             }
@@ -1383,6 +1421,12 @@ INT_PTR CALLBACK initialQadaProc(HWND dlg, UINT message, WPARAM wParam,
                                IDC_INIT_CUR_ASR, IDC_INIT_CUR_MAGHRIB,
                                IDC_INIT_CUR_ISHA, IDC_INIT_CUR_WITR};
         for (int i = 0; i < 6; ++i) {
+            if (!host->journal->tracked(i)) {
+                EnableWindow(GetDlgItem(dlg, ids[i]), FALSE);
+                setItemText(dlg, ids[i], L"0");
+                setItemText(dlg, curIds[i], L"—");
+                continue;
+            }
             setItemText(dlg, ids[i],
                         std::to_wstring(host->journal->initialQada(i)));
             setItemText(dlg, curIds[i],
@@ -1398,7 +1442,13 @@ INT_PTR CALLBACK initialQadaProc(HWND dlg, UINT message, WPARAM wParam,
                                 IDC_INIT_MAGHRIB, IDC_INIT_ISHA,
                                 IDC_INIT_WITR};
             int values[6] = {};
+            int previous[6] = {};
             for (int i = 0; i < 6; ++i) {
+                previous[i] = static_cast<int>(host->journal->initialQada(i));
+                if (!host->journal->tracked(i)) {
+                    values[i] = previous[i];
+                    continue;
+                }
                 if (!parseIntItem(dlg, ids[i], values[i]) || values[i] < 0
                     || values[i] > 1000000) {
                     MessageBoxW(
@@ -1413,7 +1463,25 @@ INT_PTR CALLBACK initialQadaProc(HWND dlg, UINT message, WPARAM wParam,
                 }
             }
             for (int i = 0; i < 6; ++i) {
-                host->journal->setInitialQada(i, values[i]);
+                if (values[i] == previous[i]) continue;
+                if (!host->journal->setInitialQada(i, values[i])) {
+                    for (int j = 0; j < i; ++j) {
+                        if (values[j] != previous[j]) {
+                            (void)host->journal->setInitialQada(j, previous[j]);
+                        }
+                    }
+                    std::wstring message = tr(
+                        L"Не удалось сохранить начальный долг.",
+                        L"Could not save the initial debt.");
+                    if (!host->journal->lastError().empty()) {
+                        message += L"\n" + host->journal->lastError();
+                    }
+                    MessageBoxW(dlg, message.c_str(),
+                                tr(L"Начальный долг када",
+                                   L"Initial qada debt").c_str(),
+                                MB_OK | MB_ICONERROR);
+                    return TRUE;
+                }
             }
             EndDialog(dlg, IDOK);
             return TRUE;

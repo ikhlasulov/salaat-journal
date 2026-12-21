@@ -9,6 +9,9 @@
 #endif
 #include <windows.h>
 
+#include "atomic_file.h"
+#include "text_util.h"
+
 struct CivilDate {
     int year = 1970;
     int month = 1;
@@ -21,17 +24,12 @@ struct CivilTime {
     int second = 0;
 };
 
-std::string utf8(const std::wstring &text);
-std::wstring wide(const std::string &text);
 
 std::wstring exePath();
 std::wstring exeDirectory();
 std::wstring dataDirectory();
-bool ensureDirectory(const std::wstring &path);
 std::wstring getEnvW(const wchar_t *name);
 
-bool readFileUtf8(const std::wstring &path, std::string &out);
-bool writeFileAtomicUtf8(const std::wstring &path, const std::string &data);
 
 int64_t daysFromCivil(int year, unsigned month, unsigned day);
 CivilDate civilFromDays(int64_t z);
@@ -65,4 +63,3 @@ const char *statusKeyAuto();
 const char *statusKeyMadeUp();
 
 std::string newId();
-std::string trim(const std::string &value);

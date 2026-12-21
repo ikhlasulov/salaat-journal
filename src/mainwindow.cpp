@@ -102,6 +102,17 @@ std::wstring prettyDate(const std::string &iso) {
     return wide(iso);
 }
 
+bool scheduledHm(const std::string &iso, std::wstring &out) {
+    if (iso.size() < 16 || iso[10] != 'T') return false;
+    for (size_t i = 0; i < 16; ++i) {
+        if (i == 10) continue;
+        if (i == 13) continue;
+        if (iso[i] < '0' || iso[i] > '9') return false;
+    }
+    out = wide(iso.substr(11, 5));
+    return true;
+}
+
 std::wstring statusForDisplay(const JournalEntry &entry) {
     if (entry.qada) return tr(L"Восполнено (када)", L"Made up (qada)");
     return statusLabel(entry.status);
@@ -282,27 +293,31 @@ bool MainWindow::create(int showCommand) {
 
     HMENU menu = buildMenu();
 
-    int width = sx(m_settings->windowW);
-    int height = sx(m_settings->windowH);
+    HDC screen = GetDC(nullptr);
+    int screenDpi = screen ? GetDeviceCaps(screen, LOGPIXELSX) : 96;
+    if (screen) ReleaseDC(nullptr, screen);
+    if (screenDpi < 72 || screenDpi > 480) screenDpi = 96;
+    int width = MulDiv(m_settings->windowW, screenDpi, 96);
+    int height = MulDiv(m_settings->windowH, screenDpi, 96);
     int x = CW_USEDEFAULT;
     int y = CW_USEDEFAULT;
     if (m_settings->windowSaved && m_settings->windowW >= 480
         && m_settings->windowH >= 360) {
-        width = m_settings->windowW;
-        height = m_settings->windowH;
-        RECT proposed{m_settings->windowX, m_settings->windowY,
-                      m_settings->windowX + width,
-                      m_settings->windowY + height};
+        const int savedX = MulDiv(m_settings->windowX, screenDpi, 96);
+        const int savedY = MulDiv(m_settings->windowY, screenDpi, 96);
+        RECT proposed{savedX, savedY, savedX + width, savedY + height};
         HMONITOR monitor = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{};
         info.cbSize = sizeof(info);
         if (monitor && GetMonitorInfoW(monitor, &info)) {
             RECT visible{};
             IntersectRect(&visible, &proposed, &info.rcWork);
-            if ((visible.right - visible.left) >= sx(140)
-                && (visible.bottom - visible.top) >= sx(90)) {
-                x = m_settings->windowX;
-                y = m_settings->windowY;
+            const int visibleW = visible.right - visible.left;
+            const int visibleH = visible.bottom - visible.top;
+            if (visibleW >= MulDiv(200, screenDpi, 96)
+                && visibleH >= MulDiv(120, screenDpi, 96)) {
+                x = savedX;
+                y = savedY;
             } else {
                 x = info.rcWork.left
                     + std::max(0, static_cast<int>(
@@ -312,8 +327,8 @@ bool MainWindow::create(int showCommand) {
                           ((info.rcWork.bottom - info.rcWork.top) - height) / 2));
             }
         } else {
-            x = m_settings->windowX;
-            y = m_settings->windowY;
+            x = savedX;
+            y = savedY;
         }
     }
 
@@ -1317,15 +1332,24 @@ void MainWindow::refresh(bool force) {
             std::wstring timeText = L"—";
             std::wstring windowTextStr = L"—";
             if (!entry.qada && entry.start > 0) {
-                const int64_t shown = m_journal->displayEpoch(entry);
-                if (shown > 0) {
-                    timeText = formatTimeHM(shown, offset);
+                if (!scheduledHm(entry.scheduled, timeText)) {
+                    const int64_t shown = m_journal->displayEpoch(entry);
+                    if (shown > 0) {
+                        timeText = formatTimeHM(shown, offset);
+                    }
                 }
                 int64_t deadline = entry.deadline;
                 if (index == 5 && deadline <= 0) deadline = entry.start;
                 if (entry.start > 0 && deadline > 0) {
-                    windowTextStr = formatTimeHM(entry.start, offset) + L"–"
-                        + formatTimeHM(deadline, offset);
+                    std::wstring startHm;
+                    if (!scheduledHm(entry.scheduled, startHm)) {
+                        startHm = formatTimeHM(entry.start, offset);
+                    }
+                    std::wstring endHm;
+                    if (!scheduledHm(entry.scheduledDeadline, endHm)) {
+                        endHm = formatTimeHM(deadline, offset);
+                    }
+                    windowTextStr = startHm + L"–" + endHm;
                 }
             }
             const std::wstring status = statusForDisplay(entry);
@@ -1375,7 +1399,9 @@ void MainWindow::refresh(bool force) {
     }
 
     updateTodayHeader();
-    updateSummary(force || rowsChanged);
+    if (m_tabIndex == 2 || force) {
+        updateSummary(force || rowsChanged);
+    }
     updateButtons();
     updateStatusBar();
     updateTrayTooltip();
@@ -1509,9 +1535,12 @@ void MainWindow::checkReminders() {
                 if (entry.qada || !entry.pending()) continue;
                 if (now < entry.start || now >= entry.deadline) continue;
                 ReminderBeat &beat = m_reminderBeats[entry.id];
-                beat.beats = std::max(1, maxBeats);
+                // Suppress only the initial balloon; allow later repeats up
+                // to the configured limit.
+                beat.beats = 1;
                 beat.next = now
                     + std::max(1, m_settings->repeatMinutes) * 60;
+                (void)maxBeats;
             }
         }
         const JournalEntry active = m_journal->activeReminder();
@@ -1577,8 +1606,18 @@ void MainWindow::checkQadaReminder() {
             + std::to_wstring(stats.totalQada)
             + tr(L". Откройте журнал, чтобы отметить выполненное.",
                  L". Open the journal to mark completed prayers."));
+    const std::string previous = m_settings->lastQadaReminder;
     m_settings->lastQadaReminder = todayKey;
-    m_settings->save(m_settingsPath);
+    std::wstring error;
+    if (!m_settings->save(m_settingsPath, &error)) {
+        m_settings->lastQadaReminder = previous;
+        const std::wstring message = tr(
+            L"Не удалось сохранить параметры:\n",
+            L"Could not save settings:\n")
+            + m_settingsPath + L"\n\n" + error;
+        MessageBoxW(m_hwnd, message.c_str(), L"Salaat Journal",
+                    MB_OK | MB_ICONERROR);
+    }
 }
 
 void MainWindow::showTrayMenu() {
@@ -1652,6 +1691,7 @@ void MainWindow::confirmCurrentPending() {
     JournalEntry entry;
     if (findCurrentPending(entry, false)) {
         if (m_journal->confirm(entry.id)) refresh(true);
+        else reportJournalError();
     }
 }
 
@@ -1659,6 +1699,7 @@ void MainWindow::skipCurrentPending() {
     JournalEntry entry;
     if (findCurrentPending(entry, true)) {
         if (m_journal->skip(entry.id)) refresh(true);
+        else reportJournalError();
     }
 }
 
@@ -1715,7 +1756,7 @@ void MainWindow::executeCommand(int id) {
         showAboutDialog(host());
         break;
     case IDM_REFRESH:
-        m_journal->tick();
+        if (!m_journal->tick()) reportJournalError();
         refresh(true);
         break;
     case IDM_TAB_TODAY:
@@ -1756,12 +1797,14 @@ void MainWindow::confirmSelected() {
     const JournalEntry *entry = selectedEntry();
     if (!entry) return;
     if (m_journal->confirm(entry->id)) refresh(true);
+    else reportJournalError();
 }
 
 void MainWindow::skipSelected() {
     const JournalEntry *entry = selectedEntry();
     if (!entry) return;
     if (m_journal->skip(entry->id)) refresh(true);
+    else reportJournalError();
 }
 
 void MainWindow::makeUpSelected() {
@@ -1769,6 +1812,7 @@ void MainWindow::makeUpSelected() {
     if (entry && !entry->qada) {
         if (entry->status == "missed" || entry->status == "skipped") {
             if (m_journal->markMadeUp(entry->id)) refresh(true);
+            else reportJournalError();
             return;
         }
         if (entry->status == "made-up") return;
@@ -1781,18 +1825,28 @@ void MainWindow::makeUpSelected() {
 void MainWindow::deleteSelected() {
     const JournalEntry *selected = selectedEntry();
     if (!selected) return;
+    const int prayer = prayerIndex(selected->prayer);
+    const int64_t debtBefore = m_journal->qadaDebt(prayer);
+    const int64_t debtAfter =
+        m_journal->qadaDebtExcluding(selected->id, prayer);
     std::wstring question = tr(L"Удалить запись «", L"Delete entry “")
-        + prayerName(prayerIndex(selected->prayer))
+        + prayerName(prayer)
         + tr(L"» за ", L"” for ") + prettyDate(selected->date) + L"?";
-    if (!selected->qada) {
-        question += tr(L"\n\nПропуск не будет добавлен в долг када.",
-                       L"\n\nThe skip will not be added to qada debt.");
+    if (debtBefore != debtAfter) {
+        question += tr(L"\n\nДолг када по этой молитве изменится: ",
+                       L"\n\nQada debt for this prayer will change: ")
+            + std::to_wstring(debtBefore) + L" → "
+            + std::to_wstring(debtAfter) + L".";
     }
     if (MessageBoxW(m_hwnd, question.c_str(), L"Salaat Journal",
                     MB_YESNO | MB_ICONQUESTION) != IDYES) {
         return;
     }
-    m_journal->removeEntry(selected->id);
+    const bool removed = m_journal->removeEntry(selected->id);
+    if (!removed) {
+        reportJournalError();
+        return;
+    }
     m_selectedId.clear();
     refresh(true);
 }
@@ -1807,7 +1861,8 @@ void MainWindow::pruneHistory() {
                     L"Salaat Journal", MB_OK | MB_ICONINFORMATION);
         return;
     }
-    std::wstring question = tr(L"Удалить записи старше ", L"Delete records older than ")
+    std::wstring question = tr(L"Удалить записи старше последних ",
+                               L"Delete records older than the last ")
         + std::to_wstring(days)
         + tr(L" дн.? Их пропущенные намазы будут перенесены в долг када.",
              L" days? Their missed prayers will be moved to qada debt.");
@@ -1816,11 +1871,15 @@ void MainWindow::pruneHistory() {
         return;
     }
     if (!m_journal->pruneHistory()) {
-        MessageBoxW(m_hwnd,
-                    tr(L"Записей старше установленного срока хранения нет.",
-                       L"There are no records older than the retention period.")
-                        .c_str(),
-                    L"Salaat Journal", MB_OK | MB_ICONINFORMATION);
+        if (!m_journal->lastError().empty()) {
+            reportJournalError();
+        } else {
+            MessageBoxW(m_hwnd,
+                        tr(L"Записей старше установленного срока хранения нет.",
+                           L"There are no records older than the retention period.")
+                            .c_str(),
+                        L"Salaat Journal", MB_OK | MB_ICONINFORMATION);
+        }
     }
     refresh(true);
 }
@@ -1860,9 +1919,20 @@ void MainWindow::exportCsv() {
 }
 
 void MainWindow::pickCity() {
+    const AppSettings previous = *m_settings;
     if (pickCityInteractive(m_hwnd, m_instance, *m_settings)) {
-        m_settings->save(m_settingsPath);
-        m_journal->tick();
+        std::wstring error;
+        if (!m_settings->save(m_settingsPath, &error)) {
+            *m_settings = previous;
+            const std::wstring message = tr(
+                L"Не удалось сохранить параметры:\n",
+                L"Could not save settings:\n")
+                + m_settingsPath + L"\n\n" + error;
+            MessageBoxW(m_hwnd, message.c_str(), L"Salaat Journal",
+                        MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!m_journal->tick()) reportJournalError();
         refresh(true);
     }
 }
@@ -1934,6 +2004,32 @@ void MainWindow::showInitialQadaDialog() {
     if (::showInitialQadaDialog(h)) refresh(true);
 }
 
+bool MainWindow::saveSettingsWithFeedback() {
+    if (!m_settings) return false;
+    std::wstring error;
+    if (m_settings->save(m_settingsPath, &error)) return true;
+    const std::wstring message = tr(
+        L"Не удалось сохранить параметры:\n",
+        L"Could not save settings:\n")
+        + m_settingsPath + L"\n\n" + error;
+    MessageBoxW(m_hwnd, message.c_str(), L"Salaat Journal",
+                MB_OK | MB_ICONERROR);
+    return false;
+}
+
+void MainWindow::reportJournalError() {
+    if (!m_journal) return;
+    const std::wstring &error = m_journal->lastError();
+    if (error.empty()) {
+        m_lastReportedJournalError.clear();
+        return;
+    }
+    if (error == m_lastReportedJournalError) return;
+    m_lastReportedJournalError = error;
+    MessageBoxW(m_hwnd, error.c_str(), L"Salaat Journal",
+                MB_OK | MB_ICONERROR);
+}
+
 void MainWindow::saveWindowState() {
     if (!m_hwnd || !m_settings) return;
     WINDOWPLACEMENT placement{};
@@ -1941,18 +2037,24 @@ void MainWindow::saveWindowState() {
     if (GetWindowPlacement(m_hwnd, &placement)) {
         const RECT &normal = placement.rcNormalPosition;
         if (normal.right > normal.left && normal.bottom > normal.top) {
-            m_settings->windowX = normal.left;
-            m_settings->windowY = normal.top;
-            m_settings->windowW = normal.right - normal.left;
-            m_settings->windowH = normal.bottom - normal.top;
-            m_settings->windowSaved = true;
+            const int width = normal.right - normal.left;
+            const int height = normal.bottom - normal.top;
+            const int dpi = m_dpi > 0 ? m_dpi : 96;
+            if (MulDiv(width, 96, dpi) >= 720
+                && MulDiv(height, 96, dpi) >= 500) {
+                m_settings->windowX = MulDiv(normal.left, 96, dpi);
+                m_settings->windowY = MulDiv(normal.top, 96, dpi);
+                m_settings->windowW = MulDiv(width, 96, dpi);
+                m_settings->windowH = MulDiv(height, 96, dpi);
+                m_settings->windowSaved = true;
+            }
         }
         m_settings->windowMaximized =
             placement.showCmd == SW_SHOWMAXIMIZED
             || (placement.flags & WPF_RESTORETOMAXIMIZED) != 0;
     }
     m_settings->activeTab = std::clamp(m_tabIndex, 0, 2);
-    m_settings->save(m_settingsPath);
+    (void)saveSettingsWithFeedback();
 }
 
 // Today header ---------------------------------------------------------------
@@ -2320,17 +2422,36 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     case WM_TIMER:
         if (wParam == TIMER_ID) {
-            m_journal->tick();
-            checkReminders();
-            refresh();
-            updateButtons();
+            const int64_t now = m_journal->nowEpoch();
+            const int64_t minute = now / 60;
+            if (m_lastMinute != minute) {
+                m_lastMinute = minute;
+                if (!m_journal->tick()) reportJournalError();
+                checkReminders();
+                refresh(false);
+                updateButtons();
+                m_lastReminderCheck = now;
+            } else {
+                if (IsWindowVisible(m_hwnd) && m_tabIndex == 0) {
+                    updateTodayHeader();
+                }
+                if (now - m_lastReminderCheck >= 15) {
+                    m_lastReminderCheck = now;
+                    checkReminders();
+                }
+            }
+        } else if (wParam == 2) {
+            KillTimer(m_hwnd, 2);
+            if (!m_refreshing) refresh(false);
         }
         return 0;
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
         const int notification = HIWORD(wParam);
         if (id == IDC_HIST_SEARCH && notification == EN_CHANGE) {
-            if (!m_refreshing) refresh(false);
+            if (!m_refreshing) {
+                SetTimer(m_hwnd, 2, 200, nullptr);
+            }
             return 0;
         }
         if ((id == IDC_HIST_STATUS || id == IDC_HIST_PERIOD)

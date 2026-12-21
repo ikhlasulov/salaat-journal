@@ -54,7 +54,8 @@ struct AppSettings {
     }
 
     bool load(const std::wstring &path);
-    bool save(const std::wstring &path) const;
+    bool save(const std::wstring &path,
+              std::wstring *error = nullptr) const;
     Json toJournalSettings() const;
 };
 

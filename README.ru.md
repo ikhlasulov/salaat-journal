@@ -181,7 +181,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Ожидаемый результат: `222 passed, 0 failed`.
+Ожидаемый результат: `331 passed, 0 failed`.
 
 Скрипт `./test-wine.sh` запускает те же тесты и smoke-тест GUI с Xvfb и
 сохраняет снимок в `tests/out/app.png` (нужны `wine`, `xvfb-run`, `xdotool`

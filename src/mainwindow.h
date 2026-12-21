@@ -87,6 +87,8 @@ private:
     void showEditDialog();
     void showInitialQadaDialog();
     void saveWindowState();
+    bool saveSettingsWithFeedback();
+    void reportJournalError();
     void notifyBalloon(const std::wstring &title, const std::wstring &text);
     int selectedRow() const;
     const JournalEntry *selectedEntry() const;
@@ -172,6 +174,9 @@ private:
     bool m_trayAdded = false;
     bool m_startupReminderChecked = false;
     bool m_exiting = false;
+    int64_t m_lastMinute = -1;
+    int64_t m_lastReminderCheck = 0;
+    std::wstring m_lastReportedJournalError;
     std::wstring m_lastTrayTip;
     std::wstring m_tooltipText;
     std::map<std::string, ReminderBeat> m_reminderBeats;

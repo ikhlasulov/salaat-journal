@@ -9,13 +9,25 @@ SalaatEngine::~SalaatEngine() {
 }
 
 std::wstring SalaatEngine::findDllPath() {
-    std::wstring overridePath = getEnvW(L"SALAAT_TIME_DLL");
-    if (!overridePath.empty()) {
-        DWORD attributes = GetFileAttributesW(overridePath.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES
-            && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-            return overridePath;
+    auto isAbsolute = [](const std::wstring &path) {
+        if (path.size() >= 3 && path[1] == L':' 
+            && (path[2] == L'\\' || path[2] == L'/')) {
+            return true;
         }
+        return path.size() >= 2
+            && (path[0] == L'\\' || path[0] == L'/')
+            && (path[1] == L'\\' || path[1] == L'/');
+    };
+    auto isFile = [](const std::wstring &path) {
+        DWORD attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES
+            && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+    };
+
+    std::wstring overridePath = getEnvW(L"SALAAT_TIME_DLL");
+    if (!overridePath.empty() && isAbsolute(overridePath)
+        && isFile(overridePath)) {
+        return overridePath;
     }
 
     wchar_t buffer[MAX_PATH * 4];
@@ -26,39 +38,7 @@ std::wstring SalaatEngine::findDllPath() {
         size_t slash = path.find_last_of(L"\\/");
         if (slash != std::wstring::npos) {
             std::wstring local = path.substr(0, slash + 1) + L"SalaatTime.dll";
-            DWORD attributes = GetFileAttributesW(local.c_str());
-            if (attributes != INVALID_FILE_ATTRIBUTES
-                && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                return local;
-            }
-        }
-    }
-
-    std::wstring localCurrent = L"SalaatTime.dll";
-    DWORD attributes = GetFileAttributesW(localCurrent.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES
-        && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        return localCurrent;
-    }
-
-    std::wstring programFilesX86 = getEnvW(L"ProgramFiles(x86)");
-    if (!programFilesX86.empty()) {
-        std::wstring candidate =
-            programFilesX86 + L"\\Salaat Time\\SalaatTime.dll";
-        attributes = GetFileAttributesW(candidate.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES
-            && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-            return candidate;
-        }
-    }
-    std::wstring programFiles = getEnvW(L"ProgramFiles");
-    if (!programFiles.empty()) {
-        std::wstring candidate =
-            programFiles + L"\\Salaat Time\\SalaatTime.dll";
-        attributes = GetFileAttributesW(candidate.c_str());
-        if (attributes != INVALID_FILE_ATTRIBUTES
-            && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-            return candidate;
+            if (isFile(local)) return local;
         }
     }
     return {};
@@ -70,7 +50,22 @@ bool SalaatEngine::load(const std::wstring &dllPath, std::wstring *error) {
         if (error) *error = L"SalaatTime.dll не найден рядом с приложением.";
         return false;
     }
-    m_module = LoadLibraryW(dllPath.c_str());
+    const bool absolute = (dllPath.size() >= 3 && dllPath[1] == L':'
+                           && (dllPath[2] == L'\\' || dllPath[2] == L'/'))
+        || (dllPath.size() >= 2
+            && (dllPath[0] == L'\\' || dllPath[0] == L'/')
+            && (dllPath[1] == L'\\' || dllPath[1] == L'/'));
+    const DWORD attributes = GetFileAttributesW(dllPath.c_str());
+    if (!absolute || attributes == INVALID_FILE_ATTRIBUTES
+        || (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (error) *error = L"Некорректный путь к SalaatTime.dll.";
+        return false;
+    }
+    // Exclude the current directory from DLL dependency resolution (XP
+    // compatible: LOAD_WITH_ALTERED_SEARCH_PATH + SetDllDirectoryW).
+    SetDllDirectoryW(L"");
+    m_module = LoadLibraryExW(dllPath.c_str(), nullptr,
+                              LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!m_module) {
         if (error) {
             wchar_t buffer[256];

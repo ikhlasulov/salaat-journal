@@ -178,7 +178,7 @@ make test-dll
 (cd build && wine test_journal.exe)
 ```
 
-Expected result: `222 passed, 0 failed`.
+Expected result: `331 passed, 0 failed`.
 
 `./test-wine.sh` runs the same tests and a GUI smoke test with Xvfb and takes
 a screenshot in `tests/out/app.png` (needs `wine`, `xvfb-run`, `xdotool` and
