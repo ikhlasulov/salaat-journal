@@ -595,7 +595,7 @@ void MainWindow::createControls() {
     if (m_tabBack && m_tab) {
         SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        SetWindowPos(m_tabBack, m_tab, 0, 0, 0, 0,
+        SetWindowPos(m_tabBack, HWND_TOP, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
@@ -707,7 +707,7 @@ void MainWindow::createControls() {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     if (m_tabBack) {
-        SetWindowPos(m_tabBack, m_tab, 0, 0, 0, 0,
+        SetWindowPos(m_tabBack, HWND_TOP, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     HWND pageControls[] = {
@@ -846,16 +846,6 @@ void MainWindow::layout() {
     const int tabH =
         std::max(sx(100), height - statusHeight - tabY - sx(9));
     MoveWindow(m_tab, tabX, tabY, tabW, tabH, TRUE);
-    if (m_tabBack) {
-        RECT firstTab{};
-        TabCtrl_GetItemRect(m_tab, 0, &firstTab);
-        POINT tl{0, firstTab.bottom};
-        POINT br{tabW, tabH};
-        MapWindowPoints(m_tab, m_hwnd, &tl, 1);
-        MapWindowPoints(m_tab, m_hwnd, &br, 1);
-        MoveWindow(m_tabBack, tl.x, tl.y, std::max(1, static_cast<int>(br.x - tl.x)),
-                   std::max(1, static_cast<int>(br.y - tl.y)), TRUE);
-    }
 
     RECT content{0, 0, tabW, tabH};
     TabCtrl_AdjustRect(m_tab, FALSE, &content);
@@ -865,6 +855,9 @@ void MainWindow::layout() {
         std::max(sx(50), static_cast<int>(content.right - content.left));
     const int ch =
         std::max(sx(50), static_cast<int>(content.bottom - content.top));
+    if (m_tabBack) {
+        MoveWindow(m_tabBack, origin.x, origin.y, cw, ch, TRUE);
+    }
     const int pad = sx(11);
     const RECT inner{origin.x + pad, origin.y + pad,
                      origin.x + cw - pad, origin.y + ch - pad};
