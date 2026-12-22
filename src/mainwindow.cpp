@@ -46,6 +46,17 @@ void setControlText(HWND control, const std::wstring &text) {
     if (!control) return;
     if (windowText(control) == text) return;
     SetWindowTextW(control, text.c_str());
+    if ((GetWindowLongPtrW(control, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) {
+        HWND parent = GetParent(control);
+        RECT rect{};
+        if (parent && GetWindowRect(control, &rect)) {
+            MapWindowPoints(nullptr, parent,
+                            reinterpret_cast<POINT *>(&rect), 2);
+            RedrawWindow(parent, &rect, nullptr,
+                         RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN
+                             | RDW_UPDATENOW);
+        }
+    }
 }
 
 std::wstring prettyConfirmed(const std::string &iso) {
