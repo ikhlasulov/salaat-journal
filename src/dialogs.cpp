@@ -1001,8 +1001,8 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
                     return TRUE;
                 }
             }
-            if ((st->draft.autostart || st->host->settings->autostart)
-                && !setAutostartEnabled(st->draft.autostart)) {
+            const AppSettings previous = *st->host->settings;
+            if (!setAutostartEnabled(st->draft.autostart)) {
                 MessageBoxW(
                     dlg,
                     tr(L"Не удалось изменить автозапуск в реестре Windows.",
@@ -1012,10 +1012,10 @@ INT_PTR CALLBACK settingsProc(HWND dlg, UINT message, WPARAM wParam,
                     MB_OK | MB_ICONERROR);
                 return TRUE;
             }
-            const AppSettings previous = *st->host->settings;
             AppSettings saved = st->draft;
             std::wstring saveError;
             if (!saved.save(st->host->settingsPath, &saveError)) {
+                (void)setAutostartEnabled(previous.autostart);
                 *st->host->settings = previous;
                 setUiLanguage(previous.language);
                 const std::wstring message = tr(

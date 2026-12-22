@@ -53,6 +53,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     AppSettings settings;
     settings.load(settingsPath);
     setUiLanguage(settings.language);
+    // Keep the Run registry entry in sync with the saved setting, including
+    // removing stale entries left by older versions or reset configs.
+    (void)setAutostartEnabled(settings.autostart);
 
     SalaatEngine engine;
     std::wstring engineError;
