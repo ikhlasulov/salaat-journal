@@ -281,7 +281,7 @@ bool MainWindow::create(int showCommand) {
 
     m_hwnd = CreateWindowExW(
         0, className(), L"Salaat Journal",
-        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, width, height, nullptr,
+        WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr,
         menu, m_instance, this);
     if (!m_hwnd) {
         if (menu) DestroyMenu(menu);
