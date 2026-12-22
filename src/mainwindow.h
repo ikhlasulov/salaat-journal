@@ -110,7 +110,6 @@ private:
     HWND m_hwnd = nullptr;
     HMENU m_menu = nullptr;
     HWND m_tab = nullptr;
-    HWND m_tabBack = nullptr;
     HWND m_status = nullptr;
 
     // Today page.

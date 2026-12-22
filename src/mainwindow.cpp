@@ -232,7 +232,7 @@ bool MainWindow::create(int showCommand) {
         GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
         LR_DEFAULTCOLOR | LR_SHARED));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = nullptr;
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     wc.lpszClassName = className();
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
@@ -586,19 +586,6 @@ void MainWindow::createControls() {
     }
     TabCtrl_SetCurSel(m_tab, m_tabIndex);
 
-    // Empty standard static keeps the page surface in the system dialog face
-    // colour; it sits right above the tab control and below page controls.
-    m_tabBack = CreateWindowExW(
-        0, L"STATIC", L"",
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SS_LEFT | SS_NOPREFIX,
-        0, 0, 0, 0, m_hwnd, nullptr, m_instance, nullptr);
-    if (m_tabBack && m_tab) {
-        SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        SetWindowPos(m_tabBack, HWND_TOP, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-
     // Today page ------------------------------------------------------------
     m_todayPrimary = createStatic(
         L"", SS_LEFT | SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS);
@@ -704,10 +691,6 @@ void MainWindow::createControls() {
     // right above it, and every page control above the background.
     if (m_tab) {
         SetWindowPos(m_tab, HWND_BOTTOM, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-    if (m_tabBack) {
-        SetWindowPos(m_tabBack, HWND_TOP, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     HWND pageControls[] = {
@@ -855,9 +838,6 @@ void MainWindow::layout() {
         std::max(sx(50), static_cast<int>(content.right - content.left));
     const int ch =
         std::max(sx(50), static_cast<int>(content.bottom - content.top));
-    if (m_tabBack) {
-        MoveWindow(m_tabBack, origin.x, origin.y, cw, ch, TRUE);
-    }
     const int pad = sx(11);
     const RECT inner{origin.x + pad, origin.y + pad,
                      origin.x + cw - pad, origin.y + ch - pad};
@@ -2524,22 +2504,23 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_CREATE:
         return onCreate() ? 0 : -1;
-    case WM_ERASEBKGND: {
-        HDC dc = reinterpret_cast<HDC>(wParam);
-        RECT rc{};
-        GetClientRect(m_hwnd, &rc);
-        FillRect(dc, &rc, GetSysColorBrush(COLOR_BTNFACE));
-        return 1;
-    }
-    case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLORBTN: {
+    case WM_CTLCOLORSTATIC: {
         HDC dc = reinterpret_cast<HDC>(wParam);
         HWND control = reinterpret_cast<HWND>(lParam);
-        SetBkColor(dc, GetSysColor(COLOR_BTNFACE));
+        SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, GetSysColor(
             control && !IsWindowEnabled(control)
                 ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT));
-        return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_BTNFACE));
+        return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
+    }
+    case WM_CTLCOLORBTN: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        HWND control = reinterpret_cast<HWND>(lParam);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, GetSysColor(
+            control && !IsWindowEnabled(control)
+                ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT));
+        return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
     }
     case WM_CONTEXTMENU: {
         HWND target = reinterpret_cast<HWND>(wParam);
