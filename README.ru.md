@@ -102,15 +102,6 @@ Libraries (ITL). Формат журнала совместим с журнал�
   шлейфов и задвоенных фрагментов.
 - **Конфиденциальность**: без телеметрии, учётных записей и доступа в сеть.
 
-<p align="center">
-  <img src="README/history.png" alt="Salaat Journal — История" width="440"/>
-  <img src="README/summary.png" alt="Salaat Journal — Сводка" width="440"/>
-</p>
-
-<p align="center">
-  <img src="README/settings.png" alt="Salaat Journal — Параметры" width="440"/>
-  <img src="README/journal-settings.png" alt="Salaat Journal — Журнал и напоминания" width="440"/>
-</p>
 
 ## Установка
 
@@ -265,7 +256,7 @@ tests/
   Containerfile.wine описание контейнера для тестов под Wine
 installer/
   SalaatJournal.iss  скрипт установщика Inno Setup
-README/              логотип и снимки интерфейса
+README/              логотип и снимок интерфейса
 tools/
   gen_app_ico.py     собирает src/assets/app.ico из app-icon.png
 IMPORTANT.md         обязательные правила интерфейса

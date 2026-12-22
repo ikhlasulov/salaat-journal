@@ -98,15 +98,6 @@ journal (`tracker.json`, version 1).
   fragments.
 - **Privacy**: no telemetry, no account and no network access.
 
-<p align="center">
-  <img src="README/history.png" alt="Salaat Journal — History" width="440"/>
-  <img src="README/summary.png" alt="Salaat Journal — Summary" width="440"/>
-</p>
-
-<p align="center">
-  <img src="README/settings.png" alt="Salaat Journal — Settings" width="440"/>
-  <img src="README/journal-settings.png" alt="Salaat Journal — Journal settings" width="440"/>
-</p>
 
 ## Installation
 
@@ -258,7 +249,7 @@ tests/
   Containerfile.wine Wine test container definition
 installer/
   SalaatJournal.iss  Inno Setup script for the Windows installer
-README/              logo and interface screenshots
+README/              logo and interface screenshot
 tools/
   gen_app_ico.py     builds src/assets/app.ico from app-icon.png
 IMPORTANT.md         mandatory UI rules
