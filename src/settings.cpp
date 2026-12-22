@@ -7,6 +7,12 @@
 #include <cstdlib>
 #include <cwchar>
 
+namespace {
+
+constexpr int kLayoutVersion = 4;
+
+}  // namespace
+
 Json settingsToJson(const AppSettings &s) {
     Json root = Json::makeObject();
     root.set("city", s.city);
@@ -43,7 +49,7 @@ Json settingsToJson(const AppSettings &s) {
     root.set("start_minimized", s.startMinimized);
     root.set("active_tab", s.activeTab);
     root.set("language", s.language);
-    root.set("layout_version", 3);
+    root.set("layout_version", kLayoutVersion);
     if (s.windowSaved) {
         root.set("window_x", s.windowX);
         root.set("window_y", s.windowY);
@@ -150,16 +156,6 @@ void settingsFromJson(const Json &root, AppSettings &s) {
         }
     }
 
-    const Json &layout = root.get("layout_version");
-    if (!layout.isNumber() || layout.asInt() < 3) {
-        // Layout v3 (1.0.5) restores the standard window size so all
-        // Summary tables fit, and fixes page background repainting.
-        s.windowSaved = false;
-        s.windowMaximized = false;
-        s.windowW = 920;
-        s.windowH = 520;
-    }
-
     s.latitude = std::clamp(s.latitude, -90.0, 90.0);
     s.longitude = std::clamp(s.longitude, -180.0, 180.0);
     s.timezone = std::clamp(s.timezone, -12.0, 14.0);
@@ -175,7 +171,17 @@ bool AppSettings::load(const std::wstring &path) {
     if (!readFileUtf8(path, text)) return false;
     std::string error;
     Json root = Json::parse(text, &error);
-    if (!root.isObject()) return false;
+    bool compatible = root.isObject();
+    if (compatible) {
+        const Json &layout = root.get("layout_version");
+        compatible = layout.isNumber() && layout.asInt() == kLayoutVersion;
+    }
+    if (!compatible) {
+        // Recreate an incompatible or damaged config with safe defaults.
+        *this = AppSettings{};
+        save(path);
+        return false;
+    }
     settingsFromJson(root, *this);
     return true;
 }

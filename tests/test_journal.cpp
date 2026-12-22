@@ -164,13 +164,49 @@ void testSettingsWindowState() {
     const std::wstring clampPath = tempPath(L"settings-clamp.json");
     CHECK(writeFileAtomicUtf8(
         clampPath,
-        "{\"active_tab\":9,\"window_w\":10,\"window_h\":10}"));
+        "{\"layout_version\":4,\"active_tab\":9,"
+        "\"window_w\":10,\"window_h\":10}"));
     AppSettings clamped;
     CHECK(clamped.load(clampPath));
     CHECK(clamped.activeTab == 2);
     CHECK(clamped.windowW == 920 && clamped.windowH == 520);
     CHECK(clamped.windowSaved == false);
     DeleteFileW(clampPath.c_str());
+
+    // Incompatible or damaged configs are recreated with defaults.
+    const std::wstring oldPath = tempPath(L"settings-old.json");
+    CHECK(writeFileAtomicUtf8(
+        oldPath,
+        "{\"layout_version\":3,\"city\":\"Казань\",\"latitude\":55.0,"
+        "\"active_tab\":2,\"language\":\"en\","
+        "\"window_x\":10,\"window_y\":20,"
+        "\"window_w\":1111,\"window_h\":777}"));
+    AppSettings oldConfig;
+    oldConfig.city = "Москва";
+    CHECK(!oldConfig.load(oldPath));
+    CHECK(oldConfig.city == "Makkah");
+    CHECK(oldConfig.latitude == 21.423333);
+    CHECK(oldConfig.activeTab == 0);
+    CHECK(oldConfig.language == "ru");
+    CHECK(!oldConfig.windowSaved);
+    CHECK(oldConfig.windowW == 920 && oldConfig.windowH == 520);
+    std::string rewritten;
+    CHECK(readFileUtf8(oldPath, rewritten));
+    const Json rewrittenJson = Json::parse(rewritten);
+    CHECK(rewrittenJson.isObject());
+    CHECK(rewrittenJson.get("layout_version").asInt() == 4);
+    CHECK(rewrittenJson.get("city").asString() == "Makkah");
+    DeleteFileW(oldPath.c_str());
+
+    const std::wstring brokenPath = tempPath(L"settings-broken.json");
+    CHECK(writeFileAtomicUtf8(brokenPath, "{broken"));
+    AppSettings brokenConfig;
+    brokenConfig.city = "Москва";
+    CHECK(!brokenConfig.load(brokenPath));
+    CHECK(brokenConfig.city == "Makkah");
+    CHECK(readFileUtf8(brokenPath, rewritten));
+    CHECK(Json::parse(rewritten).get("layout_version").asInt() == 4);
+    DeleteFileW(brokenPath.c_str());
 }
 
 void testHijri() {
