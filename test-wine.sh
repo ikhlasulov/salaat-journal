@@ -199,7 +199,7 @@ wineserver -k 2>/dev/null || true
 echo "== app smoke (English) =="
 DATA_EN="$TMPROOT/data_en"
 mkdir -p "$DATA_EN"
-printf '{"language":"en"}' > "$DATA_EN/settings.json"
+printf '{"layout_version":4,"language":"en"}' > "$DATA_EN/settings.json"
 export SALAAT_JOURNAL_DATA_DIR="Z:$(echo "$DATA_EN" | sed 's#/#\\\\#g')"
 xvfb-run -a -s "-screen 0 1280x900x24" bash -lc '
     set -e
