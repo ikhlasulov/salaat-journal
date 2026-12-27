@@ -298,7 +298,7 @@ bool MainWindow::create(int showCommand) {
         if (menu) DestroyMenu(menu);
         return false;
     }
-    m_menu = menu;
+    m_menu = GetMenu(m_hwnd);
 
     if (m_settings->windowMaximized && showCommand != SW_SHOWMINIMIZED
         && showCommand != SW_SHOWMINNOACTIVE) {
