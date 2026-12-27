@@ -38,6 +38,8 @@ modified at runtime.
 
 ## Application icon
 
-`src/assets/app-icon.png` and the derived `src/assets/app.ico` are based on
-the [Tango icon theme](https://commons.wikimedia.org/wiki/Tango_icons) (Tango
-Desktop Project).
+`src/assets/app-icon.png` and the derived `src/assets/app.ico` use
+[Appointment.svg](https://commons.wikimedia.org/wiki/File:Appointment.svg) from
+Wikimedia Commons, a Tango-style clock icon derived by Inductiveload from the
+original work by the Tango Desktop Project. The file is released into the
+public domain.

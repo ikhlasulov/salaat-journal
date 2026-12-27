@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build src/assets/app.ico from the provided application icon PNG.
 
-Source artwork: src/assets/app-icon.png (user-supplied 512x512 PNG). The icon
-is only packaged into a Windows 7 compatible multi-size .ico.
+Source artwork: src/assets/app-icon.png (512x512 PNG rasterized from the
+public-domain Appointment.svg from Wikimedia Commons). The icon is only
+packaged into a Windows 7 compatible multi-size .ico.
 """
 import os
 from PIL import Image
