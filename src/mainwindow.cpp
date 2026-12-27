@@ -28,6 +28,10 @@ constexpr UINT TRAY_ICON_ID = 1;
 #define EM_SETCUEBANNER 0x1501
 #endif
 
+#ifndef NIN_BALLOONUSERCLICK
+#define NIN_BALLOONUSERCLICK (WM_USER + 5)
+#endif
+
 const char *const kHistoryStatuses[] = {
     "pending", "confirmed", "auto", "skipped", "missed", "made-up",
 };
@@ -212,7 +216,9 @@ MainWindow::MainWindow(HINSTANCE instance, AppSettings *settings,
       m_settings(settings),
       m_journal(journal),
       m_engine(engine),
-      m_settingsPath(std::move(settingsPath)) {}
+      m_settingsPath(std::move(settingsPath)) {
+    m_taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+}
 
 MainWindow::~MainWindow() = default;
 
@@ -345,20 +351,13 @@ bool MainWindow::onCreate() {
     applyLocalization();
     updateTabVisibility();
 
-    m_nid.cbSize = sizeof(m_nid);
-    m_nid.hWnd = m_hwnd;
-    m_nid.uID = TRAY_ICON_ID;
-    m_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    m_nid.uCallbackMessage = WM_TRAY_CALLBACK;
-    m_trayIcon = reinterpret_cast<HICON>(LoadImageW(
-        m_instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
-        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
-        LR_DEFAULTCOLOR | LR_SHARED));
-    m_nid.hIcon = m_trayIcon;
-    std::wcsncpy(m_nid.szTip, L"Salaat Journal",
-                 std::size(m_nid.szTip) - 1);
-    m_nid.szTip[std::size(m_nid.szTip) - 1] = L'\0';
-    m_trayAdded = Shell_NotifyIconW(NIM_ADD, &m_nid) != FALSE;
+    if (!m_trayIcon) {
+        m_trayIcon = reinterpret_cast<HICON>(LoadImageW(
+            m_instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED));
+    }
+    ensureTrayIcon();
 
     layout();
     SetTimer(m_hwnd, TIMER_ID, 1000, nullptr);
@@ -1585,18 +1584,55 @@ void MainWindow::updateStatusBar() {
                  reinterpret_cast<LPARAM>(right.c_str()));
 }
 
-void MainWindow::notifyBalloon(const std::wstring &title,
+bool MainWindow::ensureTrayIcon() {
+    if (!m_hwnd) return false;
+    if (m_trayAdded) return true;
+    if (!m_trayIcon) {
+        m_trayIcon = reinterpret_cast<HICON>(LoadImageW(
+            m_instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+            LR_DEFAULTCOLOR | LR_SHARED));
+    }
+    m_nid = {};
+    // V2 is required by Windows XP for NIF_INFO balloon notifications and is
+    // still accepted by all later Windows versions.
+    m_nid.cbSize = NOTIFYICONDATAW_V2_SIZE;
+    m_nid.hWnd = m_hwnd;
+    m_nid.uID = TRAY_ICON_ID;
+    m_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    m_nid.uCallbackMessage = WM_TRAY_CALLBACK;
+    m_nid.hIcon = m_trayIcon;
+    std::wcsncpy(m_nid.szTip, L"Salaat Journal",
+                 std::size(m_nid.szTip) - 1);
+    m_nid.szTip[std::size(m_nid.szTip) - 1] = L'\0';
+    m_trayAdded = Shell_NotifyIconW(NIM_ADD, &m_nid) != FALSE;
+    if (m_trayAdded) {
+        m_lastTrayTip.clear();
+        updateTrayTooltip();
+    }
+    return m_trayAdded;
+}
+
+bool MainWindow::notifyBalloon(const std::wstring &title,
                                const std::wstring &text) {
-    if (!m_trayAdded) return;
-    NOTIFYICONDATAW nid = m_nid;
-    nid.uFlags = NIF_INFO;
-    std::wcsncpy(nid.szInfoTitle, title.c_str(),
-                 std::size(nid.szInfoTitle) - 1);
-    nid.szInfoTitle[std::size(nid.szInfoTitle) - 1] = L'\0';
-    std::wcsncpy(nid.szInfo, text.c_str(), std::size(nid.szInfo) - 1);
-    nid.szInfo[std::size(nid.szInfo) - 1] = L'\0';
-    nid.dwInfoFlags = NIIF_INFO;
-    Shell_NotifyIconW(NIM_MODIFY, &nid);
+    auto showBalloon = [&]() {
+        NOTIFYICONDATAW nid = m_nid;
+        nid.uFlags = NIF_INFO;
+        std::wcsncpy(nid.szInfoTitle, title.c_str(),
+                     std::size(nid.szInfoTitle) - 1);
+        nid.szInfoTitle[std::size(nid.szInfoTitle) - 1] = L'\0';
+        std::wcsncpy(nid.szInfo, text.c_str(), std::size(nid.szInfo) - 1);
+        nid.szInfo[std::size(nid.szInfo) - 1] = L'\0';
+        nid.dwInfoFlags = NIIF_INFO;
+        return Shell_NotifyIconW(NIM_MODIFY, &nid) != FALSE;
+    };
+    if (!ensureTrayIcon()) return false;
+    if (showBalloon()) return true;
+    // The taskbar may have restarted after the icon was added. Re-add it
+    // once and retry the notification.
+    m_trayAdded = false;
+    if (!ensureTrayIcon()) return false;
+    return showBalloon();
 }
 
 void MainWindow::updateTrayTooltip() {
@@ -1673,11 +1709,14 @@ void MainWindow::checkReminders() {
                     L"Confirm or skip it in the journal. Window ends at ")
                     + formatTimeHM(active.deadline,
                                    m_settings->effectiveOffset()) + L".";
-                notifyBalloon(title, info);
-                ++beat.beats;
-                beat.next = now
-                    + std::max(1, m_settings->repeatMinutes) * 60;
-                if (!active.notified) m_journal->markNotified(active.id);
+                if (notifyBalloon(title, info)) {
+                    ++beat.beats;
+                    beat.next = now
+                        + std::max(1, m_settings->repeatMinutes) * 60;
+                    if (!active.notified) {
+                        m_journal->markNotified(active.id);
+                    }
+                }
             }
         }
     }
@@ -1709,13 +1748,15 @@ void MainWindow::checkQadaReminder() {
         due = diff >= m_settings->qadaReminder;
     }
     if (!due) return;
-    notifyBalloon(
-        tr(L"Долг када", L"Qada debt"),
-        tr(L"Осталось восполнить намазов: ",
-           L"Prayers still to make up: ")
-            + std::to_wstring(stats.totalQada)
-            + tr(L". Откройте журнал, чтобы отметить выполненное.",
-                 L". Open the journal to mark completed prayers."));
+    if (!notifyBalloon(
+            tr(L"Долг када", L"Qada debt"),
+            tr(L"Осталось восполнить намазов: ",
+               L"Prayers still to make up: ")
+                + std::to_wstring(stats.totalQada)
+                + tr(L". Откройте журнал, чтобы отметить выполненное.",
+                     L". Open the journal to mark completed prayers."))) {
+        return;
+    }
     const std::string previous = m_settings->lastQadaReminder;
     m_settings->lastQadaReminder = todayKey;
     std::wstring error;
@@ -2576,6 +2617,10 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_TIMER:
         if (wParam == TIMER_ID) {
             const int64_t now = m_journal->nowEpoch();
+            if (!m_trayAdded && now - m_lastTrayAttempt >= 5) {
+                m_lastTrayAttempt = now;
+                ensureTrayIcon();
+            }
             const int64_t minute = now / 60;
             if (m_lastMinute != minute) {
                 m_lastMinute = minute;
@@ -2627,7 +2672,8 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_NOTIFY:
         return handleNotify(lParam);
     case WM_APP + 1:
-        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
+        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK
+            || lParam == NIN_BALLOONUSERCLICK) {
             showWindow();
         } else if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
             showTrayMenu();
@@ -2649,6 +2695,13 @@ LRESULT MainWindow::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     default:
         if (message == showWindowMessage() && message != 0) {
             showWindow();
+            return 0;
+        }
+        if (message == m_taskbarCreatedMessage && message != 0) {
+            // Explorer restarted: the old tray icon is gone. Add it again so
+            // reminders and the tray menu keep working.
+            m_trayAdded = false;
+            ensureTrayIcon();
             return 0;
         }
         break;

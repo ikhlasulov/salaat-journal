@@ -68,6 +68,7 @@ private:
     void updateTrayTooltip();
     void checkReminders();
     void checkQadaReminder();
+    bool ensureTrayIcon();
     void showTrayMenu();
     void showWindow();
     void executeCommand(int id);
@@ -89,7 +90,7 @@ private:
     void saveWindowState();
     bool saveSettingsWithFeedback();
     void reportJournalError();
-    void notifyBalloon(const std::wstring &title, const std::wstring &text);
+    bool notifyBalloon(const std::wstring &title, const std::wstring &text);
     int selectedRow() const;
     const JournalEntry *selectedEntry() const;
     std::string statusFilterKey() const;
@@ -162,6 +163,8 @@ private:
     NOTIFYICONDATAW m_nid{};
     HICON m_trayIcon = nullptr;
     bool m_trayAdded = false;
+    UINT m_taskbarCreatedMessage = 0;
+    int64_t m_lastTrayAttempt = 0;
     bool m_startupReminderChecked = false;
     bool m_exiting = false;
     int64_t m_lastMinute = -1;
