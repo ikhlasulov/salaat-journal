@@ -37,7 +37,8 @@ def main() -> int:
     )
     (out / "version.iss").write_text(
         f'#define MyAppVersion "{version}"\n'
-        f"#define MyAppVersionComma {comma}\n",
+        f"#define MyAppVersionComma {comma}\n"
+        f"#define MyAppVersionDotted {dotted}\n",
         encoding="utf-8",
     )
 
